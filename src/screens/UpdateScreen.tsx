@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, Linking, TouchableOpacity, BackHandler, Platform } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, normalize } from '../styles/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { useRoute, useNavigation, CommonActions } from '@react-navigation/native';
@@ -54,7 +55,7 @@ const UpdateScreen = () => {
   };
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top', 'right', 'bottom', 'left']}>
       <View style={styles.card}>
         <View style={styles.iconContainer}>
           <Ionicons name="cloud-download" size={normalize(60)} color={colors.primary} />
@@ -90,7 +91,7 @@ const UpdateScreen = () => {
           </Text>
         )}
       </View>
-    </View>
+    </SafeAreaView>
   );
 };
 

@@ -21,7 +21,8 @@ import { useLanguage } from '../context/LanguageContext';
 import apiService from '../services/api.service';
 import * as Contacts from 'expo-contacts';
 import { CountryPicker } from 'react-native-country-codes-picker';
-import { CheckCircle, Share2 } from 'lucide-react-native';
+import { CheckCircle, Share2, UserPlus } from 'lucide-react-native';
+import { PLAY_STORE_URL } from '../utils/constants';
 
 export default function AddContactScreen({ navigation }: any) {
   const { colors, normalize, isDark } = useTheme();
@@ -31,29 +32,38 @@ export default function AddContactScreen({ navigation }: any) {
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [phone, setPhone] = useState('');
+  const [usernameQuery, setUsernameQuery] = useState('');
   const [loading, setLoading] = useState(false);
+  const [addingUsernameContact, setAddingUsernameContact] = useState(false);
 
   // Real-time phone check
   const [checkingPhone, setCheckingPhone] = useState(false);
   const [foundUser, setFoundUser] = useState<any>(null);
   const [showInvite, setShowInvite] = useState(false);
   const [lookupError, setLookupError] = useState(false);
+  const [isSelfPhone, setIsSelfPhone] = useState(false);
+  const [checkingUsername, setCheckingUsername] = useState(false);
+  const [foundUsernameUser, setFoundUsernameUser] = useState<any>(null);
+  const [usernameLookupError, setUsernameLookupError] = useState(false);
 
   const [callingCode, setCallingCode] = useState('243');
   const [countryFlag, setCountryFlag] = useState('🇨🇩');
   const [showCountryPicker, setShowCountryPicker] = useState(false);
   const lookupRequestId = useRef(0);
+  const usernameLookupRequestId = useRef(0);
   const nationalDigits = phone.replace(/\D/g, '');
   const normalizedNationalNumber = nationalDigits.replace(/^0+/, '');
   const fullPhone = `+${callingCode.replace(/\D/g, '')}${normalizedNationalNumber}`;
   const fullPhoneDigits = fullPhone.replace(/\D/g, '');
   const isPhoneValid = fullPhoneDigits.length >= 7 && fullPhoneDigits.length <= 15;
+  const normalizedUsername = usernameQuery.trim().replace(/^@+/, '');
 
   useEffect(() => {
     const requestId = ++lookupRequestId.current;
     setFoundUser(null);
     setShowInvite(false);
     setLookupError(false);
+    setIsSelfPhone(false);
 
     if (!isPhoneValid) {
       setCheckingPhone(false);
@@ -65,7 +75,10 @@ export default function AddContactScreen({ navigation }: any) {
       try {
         const res = await apiService.checkUserByPhone(fullPhone);
         if (requestId !== lookupRequestId.current) return;
-        if (res.success && res.data?.found) {
+        if (!res.success) throw new Error(res.error || 'Impossible de vérifier ce numéro.');
+        if (res.data?.isSelf) {
+          setIsSelfPhone(true);
+        } else if (res.data?.found) {
           setFoundUser(res.data.user);
         } else {
           setShowInvite(true);
@@ -82,9 +95,42 @@ export default function AddContactScreen({ navigation }: any) {
     return () => clearTimeout(timer);
   }, [fullPhone, isPhoneValid]);
 
+  useEffect(() => {
+    const requestId = ++usernameLookupRequestId.current;
+    setFoundUsernameUser(null);
+    setUsernameLookupError(false);
+
+    if (normalizedUsername.length < 2) {
+      setCheckingUsername(false);
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      setCheckingUsername(true);
+      try {
+        const response = await apiService.searchUsers(`@${normalizedUsername}`, 1);
+        if (requestId !== usernameLookupRequestId.current) return;
+        if (!response.success) throw new Error(response.error || 'Impossible de vérifier ce pseudo.');
+        const user = Array.isArray(response.data) ? response.data[0] : null;
+        if (user && String(user.username).toLowerCase() === normalizedUsername.toLowerCase()) {
+          setFoundUsernameUser(user);
+        }
+      } catch (error) {
+        if (requestId === usernameLookupRequestId.current) {
+          console.error('Username lookup error:', error);
+          setUsernameLookupError(true);
+        }
+      } finally {
+        if (requestId === usernameLookupRequestId.current) setCheckingUsername(false);
+      }
+    }, 400);
+
+    return () => clearTimeout(timer);
+  }, [normalizedUsername]);
+
   const handleInvite = () => {
     const invitePhone = fullPhone;
-    const message = `Salut ! Rejoins-moi sur Acemia, l'application de messagerie avec traduction instantanée. Télécharge-la ici : https://play.google.com/store/apps/details?id=com.deve.meetapp`;
+    const message = `Salut ! Rejoins-moi sur Acemia, l'application de messagerie avec traduction instantanée. Télécharge-la ici : ${PLAY_STORE_URL}`;
 
     Alert.alert(
       "Inviter un ami",
@@ -107,6 +153,10 @@ export default function AddContactScreen({ navigation }: any) {
     try {
       const phoneCheck = await apiService.checkUserByPhone(fullPhone);
       if (!phoneCheck.success) throw new Error('Impossible de vérifier ce numéro.');
+      if (phoneCheck.data?.isSelf) {
+        Alert.alert('Numéro personnel', 'Ce numéro est déjà associé à votre propre compte Acemia.');
+        return;
+      }
       const contactUser = phoneCheck.data?.found ? phoneCheck.data.user : null;
       const { status } = await Contacts.requestPermissionsAsync();
       if (status !== 'granted') {
@@ -162,6 +212,27 @@ export default function AddContactScreen({ navigation }: any) {
     }
   };
 
+  const handleAddUsernameContact = async () => {
+    if (!foundUsernameUser || addingUsernameContact) return;
+
+    setAddingUsernameContact(true);
+    try {
+      const response = await apiService.addContact(String(foundUsernameUser.id));
+      if (!response.success) {
+        throw new Error(response.error || 'Impossible d’ajouter ce contact.');
+      }
+      Alert.alert(
+        'Contact ajouté',
+        `${foundUsernameUser.full_name} (@${foundUsernameUser.username}) a été ajouté à vos contacts Acemia.`
+      );
+    } catch (error: any) {
+      console.error('Adding username contact failed:', error);
+      Alert.alert('Erreur', error?.message || 'Impossible d’ajouter ce contact.');
+    } finally {
+      setAddingUsernameContact(false);
+    }
+  };
+
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top', 'left', 'right', 'bottom']}>
       <StatusBar backgroundColor={colors.surface} barStyle={isDark ? "light-content" : "dark-content"} />
@@ -179,7 +250,7 @@ export default function AddContactScreen({ navigation }: any) {
           <Text style={[styles.headerTitle, { color: colors.text.primary }]} numberOfLines={1}>Nouveau contact</Text>
           <TouchableOpacity
             onPress={handleSaveContact}
-            disabled={loading || !firstName.trim() || !isPhoneValid}
+            disabled={loading || !firstName.trim() || !isPhoneValid || isSelfPhone}
             style={styles.saveButton}
           >
             {loading ? <ActivityIndicator size="small" color={colors.primary} /> : <Text style={[styles.saveButtonText, { color: colors.primary }]} numberOfLines={1}>ENREGISTRER</Text>}
@@ -192,6 +263,56 @@ export default function AddContactScreen({ navigation }: any) {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
         >
+          <View style={[styles.inputGroup, { marginBottom: normalize(8) }]}>
+            <Ionicons name="at-outline" size={24} color={colors.primary} style={styles.icon} />
+            <View style={styles.inputs}>
+              <Text style={{ color: colors.text.secondary, fontSize: normalize(12), marginBottom: normalize(6) }}>
+                Ajouter avec un pseudo Acemia (recherche exacte)
+              </Text>
+              <TextInput
+                style={[styles.input, { borderBottomColor: colors.primary, color: colors.text.primary }]}
+                placeholder="@pseudo"
+                placeholderTextColor={colors.text.disabled}
+                value={usernameQuery}
+                onChangeText={setUsernameQuery}
+                autoCapitalize="none"
+                autoCorrect={false}
+                maxLength={50}
+              />
+              {checkingUsername && <ActivityIndicator size="small" color={colors.primary} style={{ marginTop: 8 }} />}
+              {foundUsernameUser && !checkingUsername && (
+                <View style={[styles.foundBox, { backgroundColor: '#2ecc7115', borderColor: '#2ecc71' }]}>
+                  <Text style={{ color: '#2ecc71', fontWeight: 'bold', fontSize: 12 }}>Pseudo exact trouvé</Text>
+                  <Text style={{ color: colors.text.primary, fontSize: 11 }}>
+                    {foundUsernameUser.full_name} (@{foundUsernameUser.username})
+                  </Text>
+                  <TouchableOpacity
+                    onPress={handleAddUsernameContact}
+                    disabled={addingUsernameContact}
+                    style={[styles.inviteBtn, { backgroundColor: colors.primary + '15', borderColor: colors.primary }]}
+                  >
+                    {addingUsernameContact
+                      ? <ActivityIndicator size="small" color={colors.primary} />
+                      : <UserPlus size={16} color={colors.primary} />}
+                    <Text style={{ color: colors.primary, fontWeight: 'bold', marginLeft: 10, fontSize: 13 }}>
+                      Ajouter comme contact
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+              {usernameLookupError && !checkingUsername && (
+                <Text style={{ color: '#d93025', fontSize: normalize(12), marginTop: 8 }}>
+                  Vérification impossible pour le moment. Réessayez.
+                </Text>
+              )}
+              {normalizedUsername.length >= 2 && !checkingUsername && !foundUsernameUser && !usernameLookupError && (
+                <Text style={{ color: colors.text.secondary, fontSize: normalize(12), marginTop: 8 }}>
+                  Aucun compte ne correspond exactement à ce pseudo.
+                </Text>
+              )}
+            </View>
+          </View>
+
           <View style={styles.inputGroup}>
             <Ionicons name="person-outline" size={24} color={colors.primary} style={styles.icon} />
             <View style={styles.inputs}>
@@ -263,7 +384,13 @@ export default function AddContactScreen({ navigation }: any) {
                 </Text>
               )}
 
-              {showInvite && !foundUser && !checkingPhone && (
+              {isSelfPhone && !checkingPhone && (
+                <Text style={{ color: colors.text.secondary, fontSize: normalize(12), marginTop: 10 }}>
+                  Ce numéro correspond à votre propre compte.
+                </Text>
+              )}
+
+              {showInvite && !foundUser && !checkingPhone && !isSelfPhone && (
                 <TouchableOpacity onPress={handleInvite} style={[styles.inviteBtn, { backgroundColor: colors.primary + '15', borderColor: colors.primary }]}>
                   <Share2 size={16} color={colors.primary} />
                   <Text style={{ color: colors.primary, fontWeight: 'bold', marginLeft: 10, fontSize: 13 }}>Inviter sur Acemia</Text>

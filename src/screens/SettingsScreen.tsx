@@ -290,9 +290,9 @@ export default function SettingsScreen({ navigation }: any) {
 
   if (userLoading) {
     return (
-      <View style={dynamicStyles.centered}>
+      <SafeAreaView edges={['top', 'right', 'bottom', 'left']} style={dynamicStyles.centered}>
         <ActivityIndicator size="large" color={colors.primary} />
-      </View>
+      </SafeAreaView>
     );
   }
 
@@ -330,7 +330,10 @@ export default function SettingsScreen({ navigation }: any) {
 
         <TouchableOpacity
           style={dynamicStyles.menuItem}
-          onPress={() => setColorModalVisible(true)}
+          onPress={() => {
+            setAppearanceModalVisible(false);
+            setColorModalVisible(true);
+          }}
         >
           <Palette size={22} color={colors.primary} />
           <Text style={dynamicStyles.menuText}>Couleur de l'application</Text>

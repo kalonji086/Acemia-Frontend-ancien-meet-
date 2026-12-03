@@ -154,14 +154,14 @@ export default function SecurityPrivacyScreen({ navigation, isComponent = false 
 
   if (loading) {
     return (
-      <View style={dynamicStyles.centered}>
+      <SafeAreaView edges={isComponent ? [] : ['top', 'right', 'bottom', 'left']} style={dynamicStyles.centered}>
         <ActivityIndicator size="large" color={colors.primary} />
-      </View>
+      </SafeAreaView>
     );
   }
 
   return (
-    <View style={dynamicStyles.container}>
+    <SafeAreaView edges={isComponent ? [] : ['top', 'right', 'bottom', 'left']} style={dynamicStyles.container}>
       {!isComponent && (
         <>
           <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={colors.surface} />
@@ -341,7 +341,7 @@ export default function SecurityPrivacyScreen({ navigation, isComponent = false 
         </View>
       </Modal>
 
-    </View>
+    </SafeAreaView>
   );
 }
 

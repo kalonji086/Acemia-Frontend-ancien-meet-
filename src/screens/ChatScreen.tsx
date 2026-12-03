@@ -87,7 +87,7 @@ const safeDate = (value?: string | number | Date | null) => {
 const normalizeSender = (item: any) => {
   const senderRaw = item?.sender || item?.user || item?.author || item?.message?.sender || {};
   const senderId = senderRaw?.id ?? item?.sender_id ?? item?.user_id ?? item?.author_id ?? item?.message?.sender_id ?? null;
-  const senderName = senderRaw?.full_name || senderRaw?.fullName || senderRaw?.name || item?.sender_name || item?.user_name || item?.message?.sender_name || 'User';
+  const senderName = senderRaw?.full_name || senderRaw?.fullName || senderRaw?.name || item?.sender_name || item?.user_name || item?.message?.sender_name || '';
   const senderAvatar = senderRaw?.avatar_url || senderRaw?.avatarUrl || senderRaw?.avatar || item?.sender_avatar || item?.avatar_url || item?.message?.sender_avatar || null;
 
   return {
@@ -380,7 +380,9 @@ const MessageItem = React.memo((props: any) => {
 
       <View style={{ maxWidth: maxMessageWidth }}>
         {!isMe && isGroup && sender && (
-          <Text style={[styles.senderName, { color: themeColors.primary }]}>{sender.full_name}</Text>
+          <Text style={[styles.senderName, { color: themeColors.primary }]}>
+            {sender.full_name || sender.name || 'Utilisateur'}
+          </Text>
         )}
 
         <TouchableOpacity
@@ -650,6 +652,10 @@ export default function ChatScreen({ navigation, route }: any) {
   const messageInputRef = useRef<TextInput>(null);
   const recordingRef = useRef<Audio.Recording | null>(null);
   const messagesRef = useRef(messages);
+  const pendingMessageActionsRef = useRef(new Set<string>());
+  const confirmedDeletesRef = useRef(new Set<string>());
+  const confirmedReactionsRef = useRef(new Set<string>());
+  const pendingMediaCountRef = useRef(0);
   const localTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const remoteTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isLocallyTypingRef = useRef(false);
@@ -840,9 +846,13 @@ export default function ChatScreen({ navigation, route }: any) {
   useEffect(() => {
     const onMessageDeleted = (payload: any) => {
       if (String(payload?.chatId ?? payload?.chat_id) !== String(chatId) || !payload?.messageId) return;
+      const messageId = String(payload.messageId);
+      if (pendingMessageActionsRef.current.has(`delete:${messageId}`)) {
+        confirmedDeletesRef.current.add(messageId);
+      }
       const deletedMessage = payload.message ? dedupePayload(payload.message) : null;
       setMessages((prev) => prev.map((message) => (
-        String(message.id) === String(payload.messageId)
+        String(message.id) === messageId
           ? deletedMessage || {
               ...message,
               content: '🚫 Ce message a été supprimé',
@@ -862,8 +872,12 @@ export default function ChatScreen({ navigation, route }: any) {
   useEffect(() => {
     const onReaction = (payload: any) => {
       if (!payload?.messageId || !Array.isArray(payload.likes)) return;
+      const messageId = String(payload.messageId);
+      if (pendingMessageActionsRef.current.has(`like:${messageId}`)) {
+        confirmedReactionsRef.current.add(messageId);
+      }
       setMessages((prev) => prev.map((message) => (
-        String(message.id) === String(payload.messageId)
+        String(message.id) === messageId
           ? { ...message, likes: payload.likes }
           : message
       )));
@@ -949,6 +963,8 @@ export default function ChatScreen({ navigation, route }: any) {
     }
 
     setForwardingChatId(String(targetChat.id));
+    setMessageToForward(null);
+    setSelectedMessage(null);
     try {
       const clientMessageId = `${currentUser?.id || 'user'}-forward-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       const response = await apiService.sendMessage(
@@ -972,8 +988,6 @@ export default function ChatScreen({ navigation, route }: any) {
       if (!response?.success) {
         throw new Error(response?.error || 'Le transfert du message a échoué.');
       }
-      setMessageToForward(null);
-      Alert.alert('Transférer', 'Message envoyé dans la conversation.');
     } catch (error: any) {
       console.error('Message forwarding failed:', error);
       Alert.alert('Transférer', error?.message || 'Impossible de transférer ce message.');
@@ -1009,37 +1023,108 @@ export default function ChatScreen({ navigation, route }: any) {
 
   const deleteMessage = useCallback(async (item: any, deleteType: 'everyone' | 'me') => {
     const normalized = dedupePayload(item);
-    const res = await apiService.deleteMessage(String(normalized.id), deleteType);
-    if (!res?.success) {
-      Alert.alert('Suppression', res?.error || 'Impossible de supprimer ce message.');
-      return;
-    }
+    const messageId = String(normalized.id);
+    const actionKey = `delete:${messageId}`;
+    if (pendingMessageActionsRef.current.has(actionKey)) return;
 
-    setMessages((prev) => {
-      if (deleteType === 'me') {
-        return prev.filter((message) => String(message.id) !== String(normalized.id));
+    const originalIndex = messagesRef.current.findIndex((message) => String(message.id) === messageId);
+    if (originalIndex < 0) return;
+    const originalMessage = messagesRef.current[originalIndex];
+    const deletedMessage = {
+      ...normalized,
+      content: 'Ce message a été supprimé',
+      type: 'text',
+      file_url: null,
+      fileUrl: null,
+      media_url: null,
+      mediaUrl: null,
+      media_file_url: null,
+      localUri: null,
+      url: null,
+      file: null,
+      attachment: null,
+      file_name: '',
+      fileName: '',
+      filename: '',
+      mime_type: '',
+      mimeType: '',
+      file_size: null,
+      size: null,
+      metadata: {},
+      file_metadata: {},
+    };
+
+    pendingMessageActionsRef.current.add(actionKey);
+    confirmedDeletesRef.current.delete(messageId);
+    setMessages((prev) => deleteType === 'me'
+      ? prev.filter((message) => String(message.id) !== messageId)
+      : prev.map((message) => String(message.id) === messageId ? deletedMessage : message));
+
+    try {
+      const res = await apiService.deleteMessage(messageId, deleteType);
+      if (!res?.success) {
+        throw new Error(res?.error || 'Impossible de supprimer ce message.');
       }
-      return prev.map((message) => (
-        String(message.id) === String(normalized.id)
-          ? { ...message, content: 'Ce message a été supprimé', type: 'text', file_url: null, media_url: null }
-          : message
-      ));
-    });
+    } catch (error: any) {
+      if (confirmedDeletesRef.current.has(messageId)) return;
+      console.error('Message deletion failed:', error);
+      setMessages((prev) => {
+        const existingIndex = prev.findIndex((message) => String(message.id) === messageId);
+        if (existingIndex >= 0) {
+          return prev.map((message) => String(message.id) === messageId ? originalMessage : message);
+        }
+        const restored = [...prev];
+        restored.splice(Math.min(originalIndex, restored.length), 0, originalMessage);
+        return restored;
+      });
+      Alert.alert('Suppression', error?.message || 'Impossible de supprimer ce message.');
+    } finally {
+      pendingMessageActionsRef.current.delete(actionKey);
+      confirmedDeletesRef.current.delete(messageId);
+    }
   }, []);
 
   const likeMessage = useCallback(async (item: any) => {
     const normalized = dedupePayload(item);
-    const res = await apiService.reactToMessage(String(normalized.id));
-    if (!res?.success || !Array.isArray(res.data?.likes)) {
-      Alert.alert('J’aime', res?.error || 'Impossible de modifier le j’aime de ce message.');
-      return;
-    }
+    const messageId = String(normalized.id);
+    const actionKey = `like:${messageId}`;
+    const userId = currentUser?.id;
+    if (!userId || pendingMessageActionsRef.current.has(actionKey)) return;
+
+    const currentMessage = messagesRef.current.find((message) => String(message.id) === messageId);
+    if (!currentMessage) return;
+    const previousLikes = Array.isArray(currentMessage.likes) ? currentMessage.likes : [];
+    const isLiked = previousLikes.some((like: string | number) => String(like) === String(userId));
+    const optimisticLikes = isLiked
+      ? previousLikes.filter((like: string | number) => String(like) !== String(userId))
+      : [...previousLikes, userId];
+
+    pendingMessageActionsRef.current.add(actionKey);
+    confirmedReactionsRef.current.delete(messageId);
     setMessages((prev) => prev.map((message) => (
-      String(message.id) === String(normalized.id)
-        ? { ...message, likes: res.data.likes }
-        : message
+      String(message.id) === messageId ? { ...message, likes: optimisticLikes } : message
     )));
-  }, []);
+
+    try {
+      const res = await apiService.reactToMessage(messageId);
+      if (!res?.success || !Array.isArray(res.data?.likes)) {
+        throw new Error(res?.error || 'Impossible de modifier le j’aime de ce message.');
+      }
+      setMessages((prev) => prev.map((message) => (
+        String(message.id) === messageId ? { ...message, likes: res.data.likes } : message
+      )));
+    } catch (error: any) {
+      if (confirmedReactionsRef.current.has(messageId)) return;
+      console.error('Message reaction failed:', error);
+      setMessages((prev) => prev.map((message) => (
+        String(message.id) === messageId ? { ...message, likes: previousLikes } : message
+      )));
+      Alert.alert('J’aime', error?.message || 'Impossible de modifier le j’aime de ce message.');
+    } finally {
+      pendingMessageActionsRef.current.delete(actionKey);
+      confirmedReactionsRef.current.delete(messageId);
+    }
+  }, [currentUser?.id]);
 
   const handleMessageLongPress = useCallback((item: any) => {
     const normalized = dedupePayload(item);
@@ -1162,6 +1247,151 @@ export default function ChatScreen({ navigation, route }: any) {
     }
   }, [chatId]);
 
+  const uploadAndSendMediaMessage = useCallback(async (
+    asset: any,
+    uploadType: 'image' | 'audio' | 'document',
+    messageType: 'image' | 'audio' | 'file',
+    content: string,
+    metadata: Record<string, any> = {},
+    pending?: { clientMessageId?: string; optimisticId?: string },
+  ) => {
+    if (!chatId || !asset?.uri) {
+      throw new Error('Le fichier sélectionné n’est plus disponible.');
+    }
+
+    const clientMessageId = pending?.clientMessageId ||
+      `${currentUser?.id || 'user'}-media-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const optimisticId = pending?.optimisticId || `pending-${clientMessageId}`;
+    const fileName = asset.name || asset.fileName || `fichier-${Date.now()}`;
+    const mimeType = asset.mimeType || asset.type || (
+      messageType === 'image' ? 'image/jpeg' : messageType === 'audio' ? 'audio/mp4' : 'application/octet-stream'
+    );
+    const fileSize = asset.fileSize ?? asset.size ?? null;
+    const optimisticMessage = dedupePayload({
+      id: optimisticId,
+      chat_id: String(chatId),
+      sender_id: currentUser?.id,
+      sender: {
+        id: currentUser?.id,
+        full_name: currentUser?.full_name || 'Moi',
+        avatar_url: currentUser?.avatar_url || null,
+      },
+      content,
+      type: messageType,
+      file_url: asset.uri,
+      localUri: asset.uri,
+      file_name: fileName,
+      file_size: fileSize,
+      mime_type: mimeType,
+      status: 'sending',
+      created_at: new Date().toISOString(),
+      metadata: {
+        ...metadata,
+        client_message_id: clientMessageId,
+        fileName,
+        fileSize,
+        mimeType,
+      },
+    });
+
+    pendingMediaCountRef.current += 1;
+    setIsSending(true);
+    setMessages((prev) => {
+      const existingIndex = prev.findIndex((message) => (
+        String(message.id) === optimisticId ||
+        message.metadata?.client_message_id === clientMessageId
+      ));
+      if (existingIndex >= 0) {
+        return prev.map((message, index) => index === existingIndex ? optimisticMessage : message);
+      }
+      return [...prev, optimisticMessage];
+    });
+    requestAnimationFrame(() => flatListRef.current?.scrollToEnd({ animated: true }));
+
+    try {
+      const uploadRes = await apiService.uploadFile({
+        uri: asset.uri,
+        name: fileName,
+        fileName,
+        type: mimeType,
+        mimeType,
+        fileSize,
+      }, uploadType, String(chatId));
+      const uploadedFileUrl = uploadRes.data?.fileUrl || uploadRes.data?.url;
+      if (!uploadRes?.success || !uploadedFileUrl) {
+        throw new Error(uploadRes?.error || 'Le fichier n’a pas pu être téléversé.');
+      }
+
+      const uploadedFileName = uploadRes.data?.fileName || fileName;
+      const uploadedMimeType = uploadRes.data?.mimeType || mimeType;
+      const uploadedFileSize = uploadRes.data?.fileSize ?? fileSize;
+      const sendRes = await apiService.sendMessage(
+        String(chatId),
+        content,
+        messageType,
+        uploadedFileUrl,
+        {
+          ...metadata,
+          client_message_id: clientMessageId,
+          fileName: uploadedFileName,
+          fileSize: uploadedFileSize,
+          mimeType: uploadedMimeType,
+        },
+      );
+      if (!sendRes?.success || !sendRes.data) {
+        throw new Error(sendRes?.error || 'Le message n’a pas pu être envoyé.');
+      }
+
+      const savedMessage = dedupePayload({
+        ...sendRes.data,
+        chat_id: String(chatId),
+        localUri: asset.uri,
+        file_url: sendRes.data.file_url || uploadedFileUrl,
+        file_name: sendRes.data.file_name || uploadedFileName,
+        file_size: sendRes.data.file_size ?? uploadedFileSize,
+        mime_type: sendRes.data.mime_type || uploadedMimeType,
+        sender: sendRes.data.sender || optimisticMessage.sender,
+        sender_name: sendRes.data.sender_name || optimisticMessage.sender.full_name,
+        sender_avatar: sendRes.data.sender_avatar || optimisticMessage.sender.avatar_url,
+        metadata: {
+          ...metadata,
+          ...(sendRes.data.metadata || {}),
+          client_message_id: clientMessageId,
+          fileName: uploadedFileName,
+          fileSize: uploadedFileSize,
+          mimeType: uploadedMimeType,
+        },
+        status: sendRes.data.status || 'sent',
+      });
+
+      setMessages((prev) => {
+        const existingIndex = prev.findIndex((message) => (
+          String(message.id) === optimisticId ||
+          message.metadata?.client_message_id === clientMessageId ||
+          String(message.id) === String(savedMessage.id)
+        ));
+        if (existingIndex >= 0) {
+          return prev.map((message, index) => index === existingIndex ? savedMessage : message);
+        }
+        return [...prev, savedMessage];
+      });
+    } catch (error) {
+      const wasDelivered = messagesRef.current.some((message) => (
+        message.metadata?.client_message_id === clientMessageId &&
+        String(message.id) !== optimisticId
+      ));
+      if (!wasDelivered) {
+        setMessages((prev) => prev.map((message) => (
+          String(message.id) === optimisticId ? { ...message, status: 'failed' } : message
+        )));
+      }
+      throw error;
+    } finally {
+      pendingMediaCountRef.current = Math.max(0, pendingMediaCountRef.current - 1);
+      setIsSending(pendingMediaCountRef.current > 0);
+    }
+  }, [chatId, currentUser?.avatar_url, currentUser?.full_name, currentUser?.id]);
+
   const sendMessage = useCallback(() => {
     if (!chatId || !input.trim()) return;
     stopTypingIndicator();
@@ -1195,15 +1425,48 @@ export default function ChatScreen({ navigation, route }: any) {
     void submitTextMessage(content, clientMessageId, optimisticId, replyMessage);
   }, [chatId, currentUser?.avatar_url, currentUser?.full_name, currentUser?.id, input, replyMessage, stopTypingIndicator, submitTextMessage]);
 
-  const retryTextMessage = useCallback((item: any) => {
-    const clientMessageId = item.metadata?.client_message_id;
+  const retryMessage = useCallback((item: any) => {
+    const normalized = dedupePayload(item);
+    const clientMessageId = normalized.metadata?.client_message_id;
+    const optimisticId = String(normalized.id);
     if (!clientMessageId || !chatId) return;
-    const optimisticId = String(item.id);
-    setMessages((prev) => prev.map((message) => (
-      String(message.id) === optimisticId ? { ...message, status: 'sending' } : message
-    )));
-    void submitTextMessage(item.content, clientMessageId, optimisticId, item.metadata?.reply_to);
-  }, [chatId, submitTextMessage]);
+
+    if (normalized.type === 'text') {
+      setMessages((prev) => prev.map((message) => (
+        String(message.id) === optimisticId ? { ...message, status: 'sending' } : message
+      )));
+      void submitTextMessage(normalized.content, clientMessageId, optimisticId, normalized.metadata?.reply_to);
+      return;
+    }
+
+    if (!normalized.localUri) {
+      Alert.alert('Échec de l’envoi', 'Le fichier temporaire n’est plus disponible. Sélectionnez-le à nouveau.');
+      return;
+    }
+
+    const uploadType = normalized.type === 'image' ? 'image' : normalized.type === 'audio' ? 'audio' : 'document';
+    const fallbackMimeType = normalized.type === 'image'
+      ? 'image/jpeg'
+      : normalized.type === 'audio'
+        ? 'audio/mp4'
+        : 'application/octet-stream';
+    void uploadAndSendMediaMessage(
+      {
+        uri: normalized.localUri,
+        name: normalized.file_name || normalized.content,
+        mimeType: normalized.mime_type || fallbackMimeType,
+        size: normalized.file_size,
+      },
+      uploadType,
+      normalized.type,
+      normalized.content,
+      normalized.metadata,
+      { clientMessageId, optimisticId },
+    ).catch((error: any) => {
+      console.error('Media message retry failed:', error);
+      Alert.alert('Échec de l’envoi', error?.message || 'Touchez le message pour réessayer.');
+    });
+  }, [chatId, submitTextMessage, uploadAndSendMediaMessage]);
 
   useEffect(() => {
     if (!chatId) return;
@@ -1312,7 +1575,6 @@ export default function ChatScreen({ navigation, route }: any) {
     const activeRecording = recording;
     recordingRef.current = null;
     setRecording(null);
-    setIsSending(true);
 
     try {
       await activeRecording.stopAndUnloadAsync();
@@ -1322,30 +1584,14 @@ export default function ChatScreen({ navigation, route }: any) {
 
       if (!uri) throw new Error('The recording file was not created.');
 
-      const uploadRes = await apiService.uploadFile({
+      const durationMillis = status.durationMillis || recordingDuration;
+      await uploadAndSendMediaMessage({
         uri,
         name: `voice-${Date.now()}.m4a`,
-        type: 'audio/mp4',
         mimeType: 'audio/mp4',
-      }, 'audio');
-      if (!uploadRes.success || !uploadRes.data?.fileUrl) {
-        throw new Error(uploadRes.error || 'Impossible d’envoyer le fichier vocal.');
-      }
-
-        const durationMillis = status.durationMillis || recordingDuration;
-      const sendRes = await apiService.sendMessage(
-        chatId,
-        'Message vocal',
-        'audio',
-        uploadRes.data.fileUrl,
-        {
-          mimeType: uploadRes.data.mimeType || 'audio/mp4',
-          fileSize: uploadRes.data.fileSize,
-          duration: Math.round(durationMillis / 1000),
-        }
-      );
-      if (!sendRes.success) throw new Error(sendRes.error || 'Impossible d’envoyer le message vocal.');
-      await loadMessages();
+      }, 'audio', 'audio', 'Message vocal', {
+        duration: Math.round(durationMillis / 1000),
+      });
     } catch (error: any) {
       console.error('Voice message send failed', error);
       Alert.alert('Message vocal', error.message || 'Impossible d’envoyer le message vocal.');
@@ -1354,46 +1600,25 @@ export default function ChatScreen({ navigation, route }: any) {
         console.error('Unable to reset audio mode', error);
       });
       setRecordingDuration(0);
-      setIsSending(false);
     }
-  }, [chatId, loadMessages, recording, recordingDuration]);
+  }, [chatId, recording, recordingDuration, uploadAndSendMediaMessage]);
 
   const sendImage = useCallback(async (selected: ImagePicker.ImagePickerAsset) => {
     if (!chatId) return;
-    setIsSending(true);
     try {
       const photoName = selected.fileName || `photo-${Date.now()}.jpg`;
-      const uploadRes = await apiService.uploadFile({ uri: selected.uri, name: photoName, type: selected.mimeType || 'image/jpeg' }, 'image');
-      if (!uploadRes.success) {
-        Alert.alert('Échec de l’envoi', uploadRes.error || 'Impossible de téléverser la photo.');
-        return;
-      }
-
-      const imageUrl = uploadRes.data?.url || uploadRes.data?.fileUrl;
-      if (!imageUrl) {
-        Alert.alert('Échec de l’envoi', 'Le serveur n’a pas retourné le fichier photo.');
-        return;
-      }
-
-      const sendRes = await apiService.sendMessage(chatId, photoName, 'image', imageUrl, {
-        mimeType: selected.mimeType || 'image/jpeg',
+      await uploadAndSendMediaMessage({
+        uri: selected.uri,
+        name: photoName,
         fileName: photoName,
-        fileSize: selected.fileSize || uploadRes.data?.fileSize,
-      });
-
-      if (!sendRes.success) {
-        Alert.alert('Échec de l’envoi', sendRes.error || 'Impossible d’envoyer la photo.');
-        return;
-      }
-
-      await loadMessages();
-    } catch (error) {
+        mimeType: selected.mimeType || 'image/jpeg',
+        fileSize: selected.fileSize,
+      }, 'image', 'image', photoName);
+    } catch (error: any) {
       console.error('Photo send failed', error);
-      Alert.alert('Échec de l’envoi', 'Impossible d’envoyer la photo.');
-    } finally {
-      setIsSending(false);
+      Alert.alert('Échec de l’envoi', error?.message || 'Impossible d’envoyer la photo.');
     }
-  }, [chatId, loadMessages]);
+  }, [chatId, uploadAndSendMediaMessage]);
 
   const pickImage = useCallback(async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -1404,7 +1629,7 @@ export default function ChatScreen({ navigation, route }: any) {
 
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      quality: 0.8,
+      quality: 0.72,
     });
     if (!result.canceled && result.assets?.[0]) {
       await sendImage(result.assets[0]);
@@ -1420,7 +1645,7 @@ export default function ChatScreen({ navigation, route }: any) {
 
     const result = await ImagePicker.launchCameraAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      quality: 0.8,
+      quality: 0.72,
     });
     if (!result.canceled && result.assets?.[0]) {
       await sendImage(result.assets[0]);
@@ -1460,31 +1685,20 @@ export default function ChatScreen({ navigation, route }: any) {
 
   const pickDocument = useCallback(async () => {
     const result = await DocumentPicker.getDocumentAsync({ multiple: false });
-    if (result.canceled || !result.assets?.[0]) return;
+    if (result.canceled || !result.assets?.[0] || !chatId) return;
     const selected = result.assets[0];
-    const uploadRes = await apiService.uploadFile({ uri: selected.uri, name: selected.name, type: selected.mimeType || 'application/octet-stream' }, 'document');
-    if (!uploadRes.success) {
-      Alert.alert('Échec de l’envoi', uploadRes.error || 'Impossible de téléverser le document.');
-      return;
+    try {
+      await uploadAndSendMediaMessage({
+        uri: selected.uri,
+        name: selected.name,
+        mimeType: selected.mimeType || 'application/octet-stream',
+        size: selected.size,
+      }, 'document', 'file', selected.name);
+    } catch (error: any) {
+      console.error('Document send failed', error);
+      Alert.alert('Échec de l’envoi', error?.message || 'Impossible d’envoyer le document sélectionné.');
     }
-
-    const documentUrl = uploadRes.data?.url || uploadRes.data?.fileUrl;
-    if (!documentUrl) {
-      Alert.alert('Échec de l’envoi', 'Le serveur n’a pas retourné le fichier document.');
-      return;
-    }
-
-    const sendRes = await apiService.sendMessage(chatId, selected.name, 'file', documentUrl, {
-      mimeType: selected.mimeType || uploadRes.data?.mimeType || 'application/octet-stream',
-      fileName: selected.name,
-      fileSize: selected.size || uploadRes.data?.fileSize,
-    });
-    if (!sendRes.success) {
-      Alert.alert('Échec de l’envoi', sendRes.error || 'Impossible d’envoyer le document sélectionné.');
-      return;
-    }
-    await loadMessages();
-  }, [chatId, loadMessages]);
+  }, [chatId, uploadAndSendMediaMessage]);
 
   const renderItem = ({ item, index }: { item: any; index: number }) => {
     const normalizedItem = dedupePayload(item);
@@ -1532,7 +1746,7 @@ export default function ChatScreen({ navigation, route }: any) {
           isDark={isDark}
           getFullUrl={getFullUrl}
           handleMessageLongPress={handleMessageLongPress}
-          onRetrySend={retryTextMessage}
+          onRetrySend={retryMessage}
           playAudio={playAudio}
           playingId={playingId}
           playbackStatus={playbackStatus}

@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { View, StyleSheet, Image, StatusBar } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -187,7 +188,7 @@ const SplashScreen = () => {
   }));
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top', 'right', 'bottom', 'left']}>
       <StatusBar hidden />
       <Animated.View style={[styles.logoContainer, animatedLogoStyle]}>
         <Image
@@ -200,7 +201,7 @@ const SplashScreen = () => {
       <View style={styles.progressTrack} accessibilityRole="progressbar">
         <Animated.View style={[styles.progressFill, progressStyle]} />
       </View>
-    </View>
+    </SafeAreaView>
   );
 };
 

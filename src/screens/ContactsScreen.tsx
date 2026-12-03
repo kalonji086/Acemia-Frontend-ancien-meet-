@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -17,15 +17,14 @@ import {
   ArrowLeft, Search, Users, UserPlus
 } from 'lucide-react-native';
 import apiService from '../services/api.service';
-import { SOCKET_URL } from '../utils/constants';
+import { PLAY_STORE_URL, SOCKET_URL } from '../utils/constants';
 import * as Contacts from 'expo-contacts';
 import { useTheme } from '../context/ThemeContext';
-import { useLanguage } from '../context/LanguageContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 
 export default function ContactsScreen({ navigation }: any) {
   const { colors: themeColors, normalize, isDark } = useTheme();
-  const { t } = useLanguage();
 
   const [meetMeContacts, setMeetMeContacts] = useState<any[]>([]);
   const [phoneContacts, setPhoneContacts] = useState<any[]>([]);
@@ -46,18 +45,21 @@ export default function ContactsScreen({ navigation }: any) {
     return `${baseUrl}${path}`;
   };
 
-  useEffect(() => {
-    loadContacts();
-  }, []);
-
-  const loadContacts = async () => {
+  const loadContacts = useCallback(async () => {
     setLoading(true);
     try {
-      const { status } = await Contacts.requestPermissionsAsync();
+      const savedContactsResponse = await apiService.searchUsers('', 50, true);
+      if (!savedContactsResponse.success) {
+        console.error('Unable to load saved Acemia contacts:', savedContactsResponse.error);
+      }
+      const savedContacts = Array.isArray(savedContactsResponse.data) ? savedContactsResponse.data : [];
+      const currentPermission = await Contacts.getPermissionsAsync();
+      const { status } = currentPermission.status === 'undetermined'
+        ? await Contacts.requestPermissionsAsync()
+        : currentPermission;
       if (status !== 'granted') {
-        const response = await apiService.searchUsers('');
-        if (response.success) setMeetMeContacts(response.data);
-        setLoading(false);
+        setMeetMeContacts(savedContacts);
+        setPhoneContacts([]);
         return;
       }
 
@@ -65,40 +67,55 @@ export default function ContactsScreen({ navigation }: any) {
         fields: [Contacts.Fields.Name, Contacts.Fields.PhoneNumbers, Contacts.Fields.Image],
       });
 
-      if (data.length > 0) {
-        const allPhoneNumbers: string[] = [];
-        const formattedPhoneContacts: any[] = [];
+      const allPhoneNumbers: string[] = [];
+      const formattedPhoneContacts: any[] = [];
 
-        data.forEach(contact => {
-          if (contact.phoneNumbers && contact.phoneNumbers.length > 0) {
-            const phoneNumber = contact.phoneNumbers[0].number?.replace(/[^0-9+]/g, '');
-            if (phoneNumber) {
-              allPhoneNumbers.push(phoneNumber);
-              formattedPhoneContacts.push({
-                id: contact.id,
-                name: contact.name,
-                phoneNumber: phoneNumber,
-                image: contact.imageAvailable ? contact.image?.uri : null
-              });
-            }
+      data.forEach(contact => {
+        if (contact.phoneNumbers && contact.phoneNumbers.length > 0) {
+          const phoneNumber = contact.phoneNumbers[0].number?.replace(/[^0-9+]/g, '');
+          if (phoneNumber) {
+            allPhoneNumbers.push(phoneNumber);
+            formattedPhoneContacts.push({
+              id: contact.id,
+              name: contact.name,
+              phoneNumber: phoneNumber,
+              image: contact.imageAvailable ? contact.image?.uri : null
+            });
           }
-        });
+        }
+      });
 
+      let registeredUsers: any[] = [];
+      if (allPhoneNumbers.length > 0) {
         const response = await apiService.syncContacts(allPhoneNumbers);
         if (response.success) {
-          const registeredUsers = response.data;
-          const registeredPhones = new Set(registeredUsers.map((u: any) => u.phone_number));
-          setMeetMeContacts(registeredUsers);
-          const notOnMeetMe = formattedPhoneContacts.filter(c => !registeredPhones.has(c.phoneNumber));
-          setPhoneContacts(notOnMeetMe.sort((a, b) => a.name.localeCompare(b.name)));
+          registeredUsers = Array.isArray(response.data) ? response.data : [];
+        } else {
+          console.error('Unable to match phone contacts:', response.error);
         }
       }
+
+      const uniqueContacts = new Map<string, any>();
+      [...savedContacts, ...registeredUsers].forEach((contact) => {
+        uniqueContacts.set(String(contact.id), contact);
+      });
+      setMeetMeContacts(Array.from(uniqueContacts.values()));
+
+      const registeredPhones = new Set(registeredUsers.map((user) => user.phone_number));
+      const notOnMeetMe = formattedPhoneContacts.filter(contact => !registeredPhones.has(contact.phoneNumber));
+      setPhoneContacts(notOnMeetMe.sort((a, b) => a.name.localeCompare(b.name)));
     } catch (error) {
       console.error('Error loading contacts:', error);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadContacts();
+    }, [loadContacts])
+  );
 
   const handleSearch = async (text: string) => {
     setSearchQuery(text);
@@ -148,7 +165,7 @@ export default function ContactsScreen({ navigation }: any) {
   const onInvite = async (name: string) => {
     try {
       await Share.share({
-        message: `Salut ${name}, rejoins-moi sur Acemia ! C'est une application de messagerie géniale. Télécharge-la ici : https://meet-me.app`,
+        message: `Salut ${name}, rejoins-moi sur Acemia ! C'est une application de messagerie géniale. Télécharge-la ici : ${PLAY_STORE_URL}`,
       });
     } catch (error) {
       console.error('Error sharing:', error);
@@ -185,7 +202,7 @@ export default function ContactsScreen({ navigation }: any) {
         </TouchableOpacity>
         <View style={styles.headerTitleContainer}>
           <Text style={styles.headerTitle}>Nouvelle discussion</Text>
-          <Text style={styles.headerSubtitle}>Recherchez par nom, pseudo, tel ou email</Text>
+          <Text style={styles.headerSubtitle}>Recherchez par numéro ou pseudo exact</Text>
         </View>
       </View>
 
@@ -193,7 +210,7 @@ export default function ContactsScreen({ navigation }: any) {
         <Search size={20} color={themeColors.text.secondary} style={styles.searchIcon} />
         <TextInput
           style={[styles.searchInput, { color: themeColors.text.primary }]}
-          placeholder="Pseudo, nom, tel, email..."
+          placeholder="Numéro ou pseudo exact (@pseudo)"
           placeholderTextColor={themeColors.text.disabled}
           value={searchQuery}
           onChangeText={handleSearch}
@@ -260,7 +277,7 @@ export default function ContactsScreen({ navigation }: any) {
           ) : !loading && !searching && searchQuery.trim().length > 2 && globalSearchResults.length === 0 ? (
             <View style={styles.emptyContainer}>
               <Text style={[styles.emptyText, { color: themeColors.text.secondary }]}>{searchError || `Aucun compte Acemia ne correspond à « ${searchQuery.trim()} ».`}</Text>
-              {!searchError && <Text style={[styles.emptyText, { color: themeColors.text.secondary, marginTop: 8 }]}>Vérifiez le pseudo, le numéro ou l’adresse email et réessayez.</Text>}
+              {!searchError && <Text style={[styles.emptyText, { color: themeColors.text.secondary, marginTop: 8 }]}>Vérifiez le pseudo ou le numéro exact, puis réessayez.</Text>}
             </View>
           ) : null
         }

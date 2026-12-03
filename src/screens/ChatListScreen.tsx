@@ -35,6 +35,7 @@ export default function ChatListScreen({ navigation, route, onChatSelect, select
   const isArchivedView = route?.params?.showArchived === true;
 
   const [chats, setChats] = useState<any[]>([]);
+  const [selfChat, setSelfChat] = useState<any>(null);
   const [activeFilter, setActiveFilter] = useState<ChatFilter>('all');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -100,7 +101,11 @@ export default function ChatListScreen({ navigation, route, onChatSelect, select
       if (response.success) {
         const formatted = response.data.map((chat: any) => {
           const isGroup = chat.type === 'group';
-          const isSelf = chat.type === 'private' && (!chat.other_user || chat.other_user.id === user?.id);
+          const isSelf = Boolean(
+            user?.id &&
+            chat.type === 'private' &&
+            (!chat.other_user || String(chat.other_user.id) === String(user.id))
+          );
 
           let name = chat.name || 'Discussion';
           let avatar = chat.avatar_url;
@@ -133,6 +138,7 @@ export default function ChatListScreen({ navigation, route, onChatSelect, select
           };
         });
         setChats(formatted);
+        setSelfChat(viewingArchived ? null : formatted.find((chat: any) => chat.isSelf) || null);
 
         if (!viewingArchived) {
           const archRes = await apiService.getChats(1, 100, true);
@@ -149,6 +155,11 @@ export default function ChatListScreen({ navigation, route, onChatSelect, select
 
   const filteredChats = useMemo(() => {
     let result = chats;
+
+    const selfChatHasDedicatedRow = !isSearching && !searchQuery && !isArchivedView && activeFilter === 'all';
+    if (selfChatHasDedicatedRow) {
+      result = result.filter((chat) => !chat.isSelf);
+    }
 
     // Search
     if (searchQuery) {
@@ -167,7 +178,7 @@ export default function ChatListScreen({ navigation, route, onChatSelect, select
     }
 
     return result;
-  }, [chats, activeFilter, searchQuery]);
+  }, [chats, activeFilter, isArchivedView, isSearching, searchQuery]);
 
   const handleLongPress = (chat: any) => {
     // Si on est dans le filtre "archived", on considère qu'on est en vue archives
@@ -449,7 +460,9 @@ export default function ChatListScreen({ navigation, route, onChatSelect, select
                 </View>
                 <View style={dynamicStyles.chatInfo}>
                   <Text style={dynamicStyles.chatName}>Vous (Envoyez-vous un message)</Text>
-                  <Text style={dynamicStyles.lastMessage}>Message personnel, brouillons...</Text>
+                  <Text style={dynamicStyles.lastMessage} numberOfLines={1}>
+                    {selfChat?.lastMessage || 'Message personnel, brouillons...'}
+                  </Text>
                 </View>
               </TouchableOpacity>
             )}

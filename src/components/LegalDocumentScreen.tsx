@@ -10,6 +10,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { ArrowLeft, ChevronRight, RefreshCw, Scale } from 'lucide-react-native';
 import io from 'socket.io-client';
@@ -222,7 +223,8 @@ export default function LegalDocumentScreen({
   const secondaryText = colors.text.secondary;
 
   return (
-    <View
+    <SafeAreaView
+      edges={isComponent ? [] : ['top', 'right', 'bottom', 'left']}
       style={[styles.container, { backgroundColor: background }]}
       onLayout={event => {
         const nextWidth = Math.round(event.nativeEvent.layout.width);
@@ -408,7 +410,7 @@ export default function LegalDocumentScreen({
           </>
         )}
       </ScrollView>
-    </View>
+    </SafeAreaView>
   );
 }
 

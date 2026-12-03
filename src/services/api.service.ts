@@ -1565,12 +1565,14 @@ class ApiService {
     };
   }
 
-  async uploadFile(file: any, type: string = 'image'): Promise<ApiResponse> {
+  async uploadFile(file: any, type: string = 'image', chatId?: string): Promise<ApiResponse> {
     try {
       const formData = new FormData();
 
       // Adaptation pour Expo ImagePicker et DocumentPicker
-      const fieldName = type === 'audio' ? 'audio' : (type === 'image' ? 'image' : (type === 'video' ? 'video' : (type === 'document' ? 'document' : 'file')));
+      const fieldName = chatId
+        ? 'file'
+        : type === 'audio' ? 'audio' : (type === 'image' ? 'image' : (type === 'video' ? 'video' : (type === 'document' ? 'document' : 'file')));
 
       if (Platform.OS === 'web') {
         // Sur Web, on doit convertir l'URI en Blob/File
@@ -1586,7 +1588,9 @@ class ApiService {
       }
 
       // Route spécifique ou générique
-      const uploadRoute = (['image', 'audio', 'video', 'document'].includes(type)) ? `/upload/${type}` : '/upload';
+      const uploadRoute = chatId
+        ? `/upload/chat/${encodeURIComponent(chatId)}`
+        : (['image', 'audio', 'video', 'document'].includes(type)) ? `/upload/${type}` : '/upload';
 
       const res = await this.api.post(uploadRoute, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },

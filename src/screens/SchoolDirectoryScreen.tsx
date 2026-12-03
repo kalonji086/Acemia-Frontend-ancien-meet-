@@ -303,7 +303,9 @@ export default function SchoolDirectoryScreen({ navigation }: any) {
                   {!!school.website && (
                     <Text style={[styles.schoolMeta, { color: colors.text.secondary }]} numberOfLines={1}>Site : {school.website}</Text>
                   )}
-                  <Text style={[styles.schoolMeta, { color: colors.text.disabled }]}>Fiche issue d’OpenStreetMap</Text>
+                  <Text style={[styles.schoolMeta, { color: colors.text.disabled }]}>
+                    {school.source?.toLowerCase() === 'openstreetmap' ? 'Fiche issue d’OpenStreetMap' : 'Fiche du répertoire Acemia'}
+                  </Text>
                   <Text style={[styles.schoolMeta, { color: school.isPartner ? '#2E7D32' : colors.text.secondary }]}>
                     {school.isPartner ? 'Établissement partenaire' : 'Établissement non partenaire'}
                   </Text>

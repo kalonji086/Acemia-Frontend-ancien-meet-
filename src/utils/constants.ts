@@ -4,6 +4,7 @@ import Constants from 'expo-constants';
 
 export const APP_NAME = 'Acemia';
 export const APP_VERSION = "96.0.0";
+export const PLAY_STORE_URL = `https://play.google.com/store/apps/details?id=${Constants?.expoConfig?.android?.package || 'com.deve'}`;
 
 // URLs API
 const extra = Constants?.expoConfig?.extra || {};
