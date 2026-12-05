@@ -250,6 +250,18 @@ class SocketService {
       this.emitEvent('message_reaction', data);
     });
 
+    this.socket.on('market:new_message', (data) => {
+      this.emitEvent('market:new_message', data);
+    });
+
+    this.socket.on('market:message_reaction', (data) => {
+      this.emitEvent('market:message_reaction', data);
+    });
+
+    this.socket.on('school:admission_notification', (data) => {
+      this.emitEvent('school:admission_notification', data);
+    });
+
     // User events
     this.socket.on('user_status_changed', (data: SocketUserStatus) => {
       console.log('User status changed:', data);

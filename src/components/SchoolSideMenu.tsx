@@ -51,6 +51,12 @@ export default function SchoolSideMenu({ navigation, onClose, schoolName }: Scho
       action: () => navigation.navigate('SchoolStudents')
     },
     {
+      id: 'access',
+      label: 'Accès & délégations',
+      icon: <UserCheck size={normalize(20)} />,
+      action: () => navigation.navigate('SchoolAccess')
+    },
+    {
       id: 'directory',
       label: 'Répertoire mondial',
       icon: <Search size={normalize(20)} />,

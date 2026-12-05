@@ -4,6 +4,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft, Plus, Clock, BookOpen } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
 import apiService from '../services/api.service';
+import SimpleChart from '../components/SimpleChart';
+import DashboardLiveBadge from '../components/DashboardLiveBadge';
+import SchoolFormSteps from '../components/SchoolFormSteps';
+import useDashboardLiveRefresh from '../hooks/useDashboardLiveRefresh';
 
 export default function SchoolScheduleScreen({ navigation, route }: any) {
   const { colors, normalize } = useTheme();
@@ -17,6 +21,9 @@ export default function SchoolScheduleScreen({ navigation, route }: any) {
 
   // Form states
   const [showAddForm, setShowAddForm] = useState(false);
+  const [formStep, setFormStep] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState('');
   const [classId, setClassId] = useState('');
   const [dayOfWeek, setDayOfWeek] = useState('Lundi');
   const [startTime, setStartTime] = useState('');
@@ -25,52 +32,84 @@ export default function SchoolScheduleScreen({ navigation, route }: any) {
   const [teacherName, setTeacherName] = useState('');
 
   useEffect(() => {
-    fetchData();
+    void fetchData();
   }, []);
 
-  const fetchData = async () => {
-    setLoading(true);
+  const fetchData = async (showLoader = true) => {
+    if (showLoader) setLoading(true);
     try {
       const schRes = await apiService.getSchoolSchedules();
       const clsRes = await apiService.getSchoolClasses();
       if (schRes.success) setSchedules(schRes.data || []);
-      else Alert.alert('Horaires', schRes.error || 'Impossible de charger les horaires.');
+      else if (showLoader) Alert.alert('Horaires', schRes.error || 'Impossible de charger les horaires.');
       if (clsRes.success) setClasses(clsRes.data || []);
-      else Alert.alert('Classes', clsRes.error || 'Impossible de charger les classes.');
+      else if (showLoader) Alert.alert('Classes', clsRes.error || 'Impossible de charger les classes.');
     } catch (e) {
       console.error('Unable to load school schedules', e);
-      Alert.alert('Horaires', 'Impossible de charger les données de l’école.');
+      if (showLoader) Alert.alert('Horaires', 'Impossible de charger les données de l’école.');
     } finally {
-      setLoading(false);
+      if (showLoader) setLoading(false);
     }
   };
 
+  useDashboardLiveRefresh(() => fetchData(false));
+
+  const scheduleDays = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
+  const scheduleCounts = schedules.length
+    ? scheduleDays.map((day) => schedules.filter((item) => item.day_of_week === day).length)
+    : [];
+
   const handleAddSchedule = async () => {
-    if (!classId || !subject || !startTime || !endTime) {
-      return Alert.alert('Erreur', 'Veuillez remplir tous les champs obligatoires');
+    const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
+    if (!classId || !subject.trim()) {
+      setFormStep(0);
+      setFormError('Sélectionnez une classe et saisissez la matière.');
+      return;
     }
+    if (!timePattern.test(startTime) || !timePattern.test(endTime) || startTime >= endTime) {
+      setFormStep(1);
+      setFormError('Saisissez des heures valides et une heure de fin après le début.');
+      return;
+    }
+    setSubmitting(true);
     try {
-      const res = await apiService.addSchoolSchedule({ classId, dayOfWeek, startTime, endTime, subject, teacherName });
+      const res = await apiService.addSchoolSchedule({ classId, dayOfWeek, startTime, endTime, subject: subject.trim(), teacherName: teacherName.trim() });
       if (res.success) {
         Alert.alert('Succès', 'Cours ajouté à l\'horaire !');
         setSubject('');
         setTeacherName('');
+        setClassId('');
+        setStartTime('');
+        setEndTime('');
+        setFormStep(0);
+        setFormError('');
         setShowAddForm(false);
-        fetchData();
+        await fetchData(false);
       } else {
         Alert.alert('Erreur', res.error || 'Impossible d’ajouter le cours.');
       }
     } catch (e) {
       console.error('Unable to add school schedule', e);
       Alert.alert('Erreur', 'Impossible d\'ajouter le cours');
+    } finally {
+      setSubmitting(false);
     }
+  };
+
+  const advanceScheduleForm = () => {
+    if (!classId || !subject.trim()) {
+      setFormError('Sélectionnez une classe et saisissez la matière.');
+      return;
+    }
+    setFormError('');
+    setFormStep(1);
   };
 
   if (loading) {
     return (
-      <View style={[styles.centered, { backgroundColor: colors.background }]}>
+      <SafeAreaView style={[styles.centered, { backgroundColor: colors.background }]}>
         <ActivityIndicator size="large" color={colors.primary} />
-      </View>
+      </SafeAreaView>
     );
   }
 
@@ -84,78 +123,97 @@ export default function SchoolScheduleScreen({ navigation, route }: any) {
           Horaires & Cours
         </Text>
         {canManageSchedules && (
-          <TouchableOpacity onPress={() => setShowAddForm(!showAddForm)}>
+          <TouchableOpacity onPress={() => { setShowAddForm(!showAddForm); setFormStep(0); setFormError(''); }}>
             <Plus size={24} color={colors.primary} />
           </TouchableOpacity>
         )}
       </View>
 
+      <View style={styles.liveContainer}><DashboardLiveBadge /></View>
+      <SimpleChart title="Cours planifiés par jour" data={scheduleCounts} labels={scheduleDays} />
+
       {canManageSchedules && showAddForm && (
         <ScrollView style={[styles.form, { backgroundColor: colors.surface, borderColor: colors.border }, isTablet && styles.tabletForm]}>
           <Text style={[styles.formTitle, { color: colors.text.primary, fontSize: normalize(16) }]}>Planifier un Cours</Text>
+          <SchoolFormSteps steps={['Cours', 'Horaire']} activeStep={formStep} />
 
-          <Text style={[styles.label, { color: colors.text.secondary }]}>Classe *</Text>
-          {classes.length === 0 ? (
-            <Text style={[styles.emptySelection, { color: colors.text.secondary }]}>Créez d’abord une classe avant de planifier un cours.</Text>
-          ) : (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.selectionScroll}>
-              {classes.map((schoolClass) => (
-                <TouchableOpacity
-                  key={schoolClass.id}
-                  style={[styles.selectionChip, { borderColor: colors.border }, classId === schoolClass.id && { backgroundColor: colors.primary, borderColor: colors.primary }]}
-                  onPress={() => setClassId(schoolClass.id)}
-                >
-                  <Text style={{ color: classId === schoolClass.id ? '#fff' : colors.text.primary, fontWeight: '700' }}>{schoolClass.name}</Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-          )}
-
-          <Text style={[styles.label, { color: colors.text.secondary }]}>Jour</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.selectionScroll}>
-            {['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'].map((day) => (
-              <TouchableOpacity
-                key={day}
-                style={[styles.selectionChip, { borderColor: colors.border }, dayOfWeek === day && { backgroundColor: colors.primary, borderColor: colors.primary }]}
-                onPress={() => setDayOfWeek(day)}
-              >
-                <Text style={{ color: dayOfWeek === day ? '#fff' : colors.text.primary, fontWeight: '700' }}>{day}</Text>
+          {formStep === 0 ? (
+            <>
+              <Text style={[styles.label, { color: colors.text.secondary }]}>Classe *</Text>
+              {classes.length === 0 ? (
+                <Text style={[styles.emptySelection, { color: colors.text.secondary }]}>Créez d’abord une classe avant de planifier un cours.</Text>
+              ) : (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.selectionScroll}>
+                  {classes.map((schoolClass) => (
+                    <TouchableOpacity
+                      key={schoolClass.id}
+                      style={[styles.selectionChip, { borderColor: colors.border }, classId === schoolClass.id && { backgroundColor: colors.primary, borderColor: colors.primary }]}
+                      onPress={() => { setClassId(schoolClass.id); setFormError(''); }}
+                    >
+                      <Text style={{ color: classId === schoolClass.id ? '#fff' : colors.text.primary, fontWeight: '700' }}>{schoolClass.name}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              )}
+              <TextInput
+                style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]}
+                placeholder="Matière (Ex: Mathématiques)"
+                placeholderTextColor={colors.text.disabled}
+                value={subject}
+                onChangeText={(value) => { setSubject(value); setFormError(''); }}
+              />
+              <TextInput
+                style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]}
+                placeholder="Nom de l'enseignant"
+                placeholderTextColor={colors.text.disabled}
+                value={teacherName}
+                onChangeText={setTeacherName}
+              />
+              <TouchableOpacity style={[styles.submitBtn, { backgroundColor: colors.primary }]} onPress={advanceScheduleForm}>
+                <Text style={styles.submitBtnText}>Continuer</Text>
               </TouchableOpacity>
-            ))}
-          </ScrollView>
-
-          <TextInput
-            style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]}
-            placeholder="Matière (Ex: Mathématiques)"
-            placeholderTextColor={colors.text.disabled}
-            value={subject}
-            onChangeText={setSubject}
-          />
-          <TextInput
-            style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]}
-            placeholder="Nom de l'enseignant"
-            placeholderTextColor={colors.text.disabled}
-            value={teacherName}
-            onChangeText={setTeacherName}
-          />
-          <TextInput
-            style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]}
-            placeholder="Heure début (Ex: 08:00)"
-            placeholderTextColor={colors.text.disabled}
-            value={startTime}
-            onChangeText={setStartTime}
-          />
-          <TextInput
-            style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]}
-            placeholder="Heure fin (Ex: 10:00)"
-            placeholderTextColor={colors.text.disabled}
-            value={endTime}
-            onChangeText={setEndTime}
-          />
-
-          <TouchableOpacity style={[styles.submitBtn, { backgroundColor: colors.primary }]} onPress={handleAddSchedule}>
-            <Text style={styles.submitBtnText}>Ajouter le cours</Text>
-          </TouchableOpacity>
+            </>
+          ) : (
+            <>
+              <Text style={[styles.label, { color: colors.text.secondary }]}>Jour de cours *</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.selectionScroll}>
+                {scheduleDays.map((day) => (
+                  <TouchableOpacity
+                    key={day}
+                    style={[styles.selectionChip, { borderColor: colors.border }, dayOfWeek === day && { backgroundColor: colors.primary, borderColor: colors.primary }]}
+                    onPress={() => setDayOfWeek(day)}
+                  >
+                    <Text style={{ color: dayOfWeek === day ? '#fff' : colors.text.primary, fontWeight: '700' }}>{day}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+              <TextInput
+                style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]}
+                placeholder="Heure de début (08:00)"
+                placeholderTextColor={colors.text.disabled}
+                value={startTime}
+                onChangeText={(value) => { setStartTime(value); setFormError(''); }}
+                keyboardType="numbers-and-punctuation"
+              />
+              <TextInput
+                style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]}
+                placeholder="Heure de fin (10:00)"
+                placeholderTextColor={colors.text.disabled}
+                value={endTime}
+                onChangeText={(value) => { setEndTime(value); setFormError(''); }}
+                keyboardType="numbers-and-punctuation"
+              />
+              {!!formError && <Text style={[styles.formError, { color: colors.danger }]}>{formError}</Text>}
+              <View style={styles.formActions}>
+                <TouchableOpacity style={[styles.secondaryBtn, { borderColor: colors.border }]} onPress={() => { setFormStep(0); setFormError(''); }}>
+                  <Text style={{ color: colors.text.primary, fontWeight: '700' }}>Retour</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.submitBtn, { backgroundColor: colors.primary, flex: 1 }]} onPress={handleAddSchedule} disabled={submitting}>
+                  {submitting ? <ActivityIndicator color="#fff" /> : <Text style={styles.submitBtnText}>Ajouter le cours</Text>}
+                </TouchableOpacity>
+              </View>
+            </>
+          )}
         </ScrollView>
       )}
 
@@ -194,6 +252,10 @@ const styles = StyleSheet.create({
   selectionChip: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8, marginRight: 8 },
   emptySelection: { marginBottom: 14, lineHeight: 18 },
   input: { height: 48, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, marginBottom: 12 },
+  liveContainer: { paddingHorizontal: 20, paddingTop: 10 },
+  formError: { marginBottom: 10, fontSize: 12, fontWeight: '600' },
+  formActions: { flexDirection: 'row', gap: 10, alignItems: 'center' },
+  secondaryBtn: { height: 48, minWidth: 90, borderRadius: 8, justifyContent: 'center', alignItems: 'center', borderWidth: 1 },
   submitBtn: { height: 48, borderRadius: 8, justifyContent: 'center', alignItems: 'center', marginTop: 10, marginBottom: 20 },
   submitBtnText: { color: '#fff', fontWeight: 'bold' },
   scheduleCard: { flexDirection: 'row', alignItems: 'center', padding: 15, borderRadius: 12, borderWidth: 1, marginBottom: 10 },

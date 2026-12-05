@@ -13,6 +13,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft, Bell, Check, GraduationCap, RefreshCw, X } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
 import apiService from '../services/api.service';
+import PieChart from '../components/PieChart';
+import DashboardLiveBadge from '../components/DashboardLiveBadge';
+import SchoolFormSteps from '../components/SchoolFormSteps';
+import useDashboardLiveRefresh from '../hooks/useDashboardLiveRefresh';
 
 type AdmissionMode = 'apply' | 'mine' | 'inbox';
 
@@ -71,6 +75,8 @@ export default function SchoolAdmissionsScreen({ navigation, route }: any) {
   const [applications, setApplications] = useState<AdmissionApplication[]>([]);
   const [notifications, setNotifications] = useState<AdmissionNotification[]>([]);
   const [messages, setMessages] = useState<Record<string, string>>({});
+  const [formStep, setFormStep] = useState(0);
+  const [formError, setFormError] = useState('');
   const [form, setForm] = useState({
     fullName: '',
     email: '',
@@ -80,29 +86,29 @@ export default function SchoolAdmissionsScreen({ navigation, route }: any) {
     motivation: '',
   });
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (showLoader = true) => {
     if (mode === 'apply') return;
-    setLoading(true);
+    if (showLoader) setLoading(true);
     try {
       const [applicationResponse, notificationResponse] = await Promise.all([
         mode === 'inbox' ? apiService.getSchoolAdmissionInbox() : apiService.getMySchoolAdmissions(),
         apiService.getMyAdmissionNotifications(),
       ]);
-      if (!applicationResponse.success) {
+      if (!applicationResponse.success && showLoader) {
         Alert.alert('Candidatures', applicationResponse.error || 'Impossible de charger les candidatures.');
-      } else {
+      } else if (applicationResponse.success) {
         setApplications(Array.isArray(applicationResponse.data) ? applicationResponse.data : []);
       }
       if (notificationResponse.success) {
         setNotifications(Array.isArray(notificationResponse.data) ? notificationResponse.data : []);
-      } else {
+      } else if (showLoader) {
         Alert.alert('Notifications', notificationResponse.error || 'Impossible de charger les notifications.');
       }
     } catch (error) {
       console.error('Unable to load school admission data', error);
-      Alert.alert('Candidatures', 'Une erreur est survenue pendant le chargement.');
+      if (showLoader) Alert.alert('Candidatures', 'Une erreur est survenue pendant le chargement.');
     } finally {
-      setLoading(false);
+      if (showLoader) setLoading(false);
     }
   }, [mode]);
 
@@ -110,8 +116,32 @@ export default function SchoolAdmissionsScreen({ navigation, route }: any) {
     void loadData();
   }, [loadData]);
 
+  useDashboardLiveRefresh(() => loadData(false), mode === 'apply' ? [] : ['school:admission_notification']);
+
   const updateForm = (key: keyof typeof form, value: string) => {
     setForm((current) => ({ ...current, [key]: value }));
+    setFormError('');
+  };
+
+  const advanceAdmissionForm = () => {
+    if (formStep === 0 && (
+      !form.fullName.trim() ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim()) ||
+      !form.phone.trim()
+    )) {
+      setFormError('Complétez le nom, un e-mail valide et le téléphone.');
+      return;
+    }
+    if (formStep === 1 && (!form.currentLevel.trim() || !form.requestedProgram.trim())) {
+      setFormError('Indiquez le niveau actuel et la formation souhaitée.');
+      return;
+    }
+    if (formStep === 2 && !form.motivation.trim()) {
+      setFormError('Présentez votre motivation avant l’envoi.');
+      return;
+    }
+    setFormError('');
+    setFormStep((current) => Math.min(current + 1, 2));
   };
 
   const submitApplication = async () => {
@@ -119,7 +149,7 @@ export default function SchoolAdmissionsScreen({ navigation, route }: any) {
       Alert.alert('École introuvable', 'Retournez au répertoire et sélectionnez à nouveau l’établissement.');
       return;
     }
-    if (Object.values(form).some((value) => !value.trim())) {
+    if (Object.values(form).some((value) => !value.trim()) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
       Alert.alert('Informations requises', 'Complétez tous les champs avant d’envoyer votre candidature.');
       return;
     }
@@ -133,6 +163,8 @@ export default function SchoolAdmissionsScreen({ navigation, route }: any) {
       Alert.alert('Candidature envoyée', response.message || 'Votre demande a été transmise à l’établissement.', [
         { text: 'Voir mes candidatures', onPress: () => navigation.replace('SchoolAdmissions', { mode: 'mine' }) },
       ]);
+      setFormStep(0);
+      setFormError('');
     } catch (error) {
       console.error('Unable to submit school admission', error);
       Alert.alert('Candidature non envoyée', 'Une erreur est survenue. Réessayez plus tard.');
@@ -345,6 +377,12 @@ export default function SchoolAdmissionsScreen({ navigation, route }: any) {
   };
 
   const title = mode === 'apply' ? 'Candidature scolaire' : mode === 'inbox' ? 'Demandes d’admission' : 'Mes candidatures';
+  const admissionChartData = applications.length ? [
+    { label: 'En attente', value: applications.filter((item) => item.status === 'pending').length, color: '#F59E0B' },
+    { label: 'Infos demandées', value: applications.filter((item) => item.status === 'info_requested').length, color: '#2196F3' },
+    { label: 'Acceptées', value: applications.filter((item) => item.status === 'accepted').length, color: '#16A36A' },
+    { label: 'Refusées', value: applications.filter((item) => item.status === 'rejected').length, color: '#EF4444' },
+  ] : [];
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
@@ -358,6 +396,7 @@ export default function SchoolAdmissionsScreen({ navigation, route }: any) {
           </TouchableOpacity>
         )}
       </View>
+      {mode !== 'apply' && <View style={styles.liveContainer}><DashboardLiveBadge /></View>}
       {loading ? (
         <View style={styles.centered}><ActivityIndicator size="large" color={colors.primary} /></View>
       ) : (
@@ -369,19 +408,48 @@ export default function SchoolAdmissionsScreen({ navigation, route }: any) {
                 {[school?.city, school?.country].filter(Boolean).join(', ')}. Aucun document confidentiel n’est demandé dans cette étape.
               </Text>
               <View style={styles.form}>
-                {renderInput('Nom complet *', form.fullName, (value) => updateForm('fullName', value))}
-                {renderInput('E-mail *', form.email, (value) => updateForm('email', value), false, 'email-address')}
-                {renderInput('Téléphone *', form.phone, (value) => updateForm('phone', value), false, 'phone-pad')}
-                {renderInput('Niveau actuel *', form.currentLevel, (value) => updateForm('currentLevel', value))}
-                {renderInput('Formation ou classe souhaitée *', form.requestedProgram, (value) => updateForm('requestedProgram', value))}
-                {renderInput('Motivation *', form.motivation, (value) => updateForm('motivation', value), true)}
-                <TouchableOpacity disabled={submitting} onPress={() => void submitApplication()} style={[styles.primaryButton, { backgroundColor: colors.primary }]}>
-                  {submitting ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryButtonText}>Envoyer ma candidature</Text>}
-                </TouchableOpacity>
+                <SchoolFormSteps steps={['Identité', 'Programme', 'Motivation']} activeStep={formStep} />
+                {formStep === 0 ? (
+                  <>
+                    {renderInput('Nom complet *', form.fullName, (value) => updateForm('fullName', value))}
+                    {renderInput('E-mail *', form.email, (value) => updateForm('email', value), false, 'email-address')}
+                    {renderInput('Téléphone *', form.phone, (value) => updateForm('phone', value), false, 'phone-pad')}
+                  </>
+                ) : formStep === 1 ? (
+                  <>
+                    {renderInput('Niveau actuel *', form.currentLevel, (value) => updateForm('currentLevel', value))}
+                    {renderInput('Formation ou classe souhaitée *', form.requestedProgram, (value) => updateForm('requestedProgram', value))}
+                  </>
+                ) : (
+                  <>
+                    <Text style={[styles.body, { color: colors.text.secondary, marginBottom: 10 }]}>
+                      {form.fullName} · {form.email} · {form.phone} · {form.currentLevel} → {form.requestedProgram}
+                    </Text>
+                    {renderInput('Motivation *', form.motivation, (value) => updateForm('motivation', value), true)}
+                  </>
+                )}
+                {!!formError && <Text style={[styles.formError, { color: colors.danger }]}>{formError}</Text>}
+                <View style={styles.formActions}>
+                  {formStep > 0 && (
+                    <TouchableOpacity onPress={() => { setFormStep((current) => current - 1); setFormError(''); }} style={[styles.stepButton, { borderColor: colors.border }]}>
+                      <Text style={{ color: colors.text.primary, fontWeight: '700' }}>Retour</Text>
+                    </TouchableOpacity>
+                  )}
+                  {formStep < 2 ? (
+                    <TouchableOpacity onPress={advanceAdmissionForm} style={[styles.primaryButton, { backgroundColor: colors.primary, flex: 1 }]}>
+                      <Text style={styles.primaryButtonText}>Continuer</Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <TouchableOpacity disabled={submitting} onPress={() => void submitApplication()} style={[styles.primaryButton, { backgroundColor: colors.primary, flex: 1 }]}>
+                      {submitting ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryButtonText}>Envoyer ma candidature</Text>}
+                    </TouchableOpacity>
+                  )}
+                </View>
               </View>
             </View>
           ) : (
             <>
+              <PieChart title={mode === 'inbox' ? 'État des demandes reçues' : 'État de mes candidatures'} data={admissionChartData} size={110} />
               {notifications.length > 0 && (
                 <>
                   <Text style={[styles.sectionTitle, { color: colors.text.primary }]}>Notifications persistantes</Text>
@@ -417,6 +485,10 @@ const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   cardTitle: { fontSize: 15, fontWeight: '800' },
   body: { fontSize: 13, lineHeight: 19 },
+  liveContainer: { paddingHorizontal: 20, paddingTop: 10 },
+  formError: { marginBottom: 10, fontSize: 12, fontWeight: '600' },
+  formActions: { flexDirection: 'row', gap: 10, alignItems: 'center' },
+  stepButton: { minWidth: 90, minHeight: 46, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderRadius: 10, paddingHorizontal: 12 },
   status: { fontSize: 11, fontWeight: '800', textAlign: 'right', flexShrink: 1 },
   accessCode: { fontSize: 14, fontWeight: '900', padding: 11, borderRadius: 10, overflow: 'hidden', marginTop: 10 },
   input: { minHeight: 46, borderWidth: 1, borderRadius: 11, paddingHorizontal: 12, fontSize: 14 },

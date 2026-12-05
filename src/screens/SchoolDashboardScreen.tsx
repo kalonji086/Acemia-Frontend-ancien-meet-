@@ -16,6 +16,9 @@ import { ArrowLeft, ChevronRight, Users, GraduationCap, BookOpen, DollarSign, Cl
 import { useTheme } from '../context/ThemeContext';
 import apiService from '../services/api.service';
 import SchoolSideMenu from '../components/SchoolSideMenu';
+import SimpleChart from '../components/SimpleChart';
+import DashboardLiveBadge from '../components/DashboardLiveBadge';
+import useDashboardLiveRefresh from '../hooks/useDashboardLiveRefresh';
 
 export default function SchoolDashboardScreen({ navigation, onBack }: any) {
   const { colors, normalize } = useTheme();
@@ -44,8 +47,8 @@ export default function SchoolDashboardScreen({ navigation, onBack }: any) {
     return value;
   };
 
-  const checkStatus = async () => {
-    setLoading(true);
+  const checkStatus = async (showLoading = true, showErrors = true) => {
+    if (showLoading) setLoading(true);
     try {
       const res: any = await apiService.getSchoolStatus();
       if (res.success && res.hasRequest) {
@@ -58,23 +61,25 @@ export default function SchoolDashboardScreen({ navigation, onBack }: any) {
           if (dashRes.success) {
             setDashboardData(dashRes);
           } else {
-            Alert.alert('Tableau de bord', dashRes.error || 'Impossible de charger les données de l’école.');
+            if (showErrors) Alert.alert('Tableau de bord', dashRes.error || 'Impossible de charger les données de l’école.');
           }
         }
       } else {
         setHasRequest(false);
         setRequestStatus(null);
-        if (!res.success) {
+        if (!res.success && showErrors) {
           Alert.alert('École', res.error || 'Impossible de vérifier le statut de l’école.');
         }
       }
     } catch (e) {
       console.error('Unable to load school dashboard', e);
-      Alert.alert('Tableau de bord', 'Impossible de charger les données de l’école.');
+      if (showErrors) Alert.alert('Tableau de bord', 'Impossible de charger les données de l’école.');
     } finally {
-      setLoading(false);
+      if (showLoading) setLoading(false);
     }
   };
+
+  useDashboardLiveRefresh(() => checkStatus(false, false));
 
   const renderStatCard = (title: string, value: string | number, icon: any, color: string) => (
     <View style={[
@@ -90,6 +95,18 @@ export default function SchoolDashboardScreen({ navigation, onBack }: any) {
         <Text style={[styles.statTitle, { color: colors.text.secondary, fontSize: normalize(12) }]} numberOfLines={1}>{title}</Text>
       </View>
     </View>
+  );
+
+  const renderToolCard = (label: string, icon: any, color: string, screen: string, params = {}) => (
+    <TouchableOpacity
+      key={label}
+      style={[styles.menuCard, { backgroundColor: colors.surface, borderColor: colors.border }, isWide && { flex: 1, marginRight: 10 }]}
+      onPress={() => navigation.navigate(screen, params)}
+    >
+      <View style={[styles.menuCardIcon, { backgroundColor: `${color}15` }]}>{React.cloneElement(icon, { size: 22, color })}</View>
+      <Text style={[styles.menuText, { color: colors.text.primary }]}>{label}</Text>
+      <ChevronRight size={18} color={colors.text.disabled} />
+    </TouchableOpacity>
   );
 
   if (loading) {
@@ -162,7 +179,7 @@ export default function SchoolDashboardScreen({ navigation, onBack }: any) {
           </Text>
           <TouchableOpacity
             style={[styles.refreshButton, { borderColor: colors.primary }]}
-            onPress={checkStatus}
+            onPress={() => void checkStatus()}
           >
             <RefreshCw size={20} color={colors.primary} style={{ marginRight: 8 }} />
             <Text style={[styles.refreshButtonText, { color: colors.primary }]}>Actualiser le statut</Text>
@@ -198,6 +215,8 @@ export default function SchoolDashboardScreen({ navigation, onBack }: any) {
 
   const school = dashboardData?.school || {};
   const stats = dashboardData?.stats || {};
+  const attendanceTrend = Array.isArray(stats.attendanceTrend) ? stats.attendanceTrend : [];
+  const attendanceLabels = attendanceTrend.map((point: any) => String(point.day || '').slice(5).replace('-', '/'));
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
@@ -240,9 +259,10 @@ export default function SchoolDashboardScreen({ navigation, onBack }: any) {
       </Modal>
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
+        <DashboardLiveBadge />
         <View style={[styles.welcomePanel, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <View style={{ flex: 1 }}>
-            <Text style={[styles.welcomeEyebrow, { color: colors.primary }]}>ESPACE DE GESTION</Text>
+            <Text style={[styles.welcomeEyebrow, { color: colors.primary }]}>ESPACE PROMOTEUR</Text>
             <Text style={[styles.welcomeTitle, { color: colors.text.primary }]} numberOfLines={2}>Bonjour, {school.school_name || 'votre école'}</Text>
             <Text style={[styles.welcomeSubtitle, { color: colors.text.secondary }]}>Suivez l’activité de votre établissement et accédez rapidement à vos outils.</Text>
           </View>
@@ -257,51 +277,56 @@ export default function SchoolDashboardScreen({ navigation, onBack }: any) {
           {renderStatCard('Revenus', stats.monthlyRevenue || '0 $', <DollarSign />, '#FF9800')}
         </View>
 
+        <SimpleChart
+          title="Présences enregistrées · 7 derniers jours"
+          data={attendanceTrend.map((point: any) => Number(point.total) || 0)}
+          labels={attendanceLabels}
+          color={colors.primary}
+          height={180}
+        />
+        <SimpleChart
+          title="Absences déclarées · 7 derniers jours"
+          data={attendanceTrend.map((point: any) => Number(point.absent) || 0)}
+          labels={attendanceLabels}
+          color={colors.danger}
+          height={180}
+        />
+
         <View style={styles.sectionHeading}>
-          <Text style={[styles.sectionTitle, { color: colors.text.primary, fontSize: normalize(18) }]}>Outils de gestion</Text>
-          <Text style={[styles.sectionSubtitle, { color: colors.text.secondary }]}>Choisissez un espace pour continuer</Text>
+          <Text style={[styles.sectionTitle, { color: colors.text.primary, fontSize: normalize(18) }]}>Administration & accès</Text>
+          <Text style={[styles.sectionSubtitle, { color: colors.text.secondary }]}>Gérez les comptes et les demandes de votre établissement</Text>
         </View>
         <View style={[styles.menuGrid, isWide && styles.tabletRow]}>
-          <TouchableOpacity style={[styles.menuCard, { backgroundColor: colors.surface, borderColor: colors.border }, isWide && { flex: 1, marginRight: 10 }]} onPress={() => navigation.navigate('SchoolStudents')}>
-            <View style={[styles.menuCardIcon, { backgroundColor: colors.primary + '14' }]}><Users size={22} color={colors.primary} /></View>
-            <Text style={[styles.menuText, { color: colors.text.primary }]}>Inscriptions & Élèves</Text>
-            <ChevronRight size={18} color={colors.text.disabled} />
-          </TouchableOpacity>
-
+          {renderToolCard('Accès & délégations', <Users />, colors.primary, 'SchoolAccess')}
+          {renderToolCard('Inscriptions & élèves', <Users />, '#2196F3', 'SchoolStudents')}
           {!!dashboardData?.school?.directory_school_id && (
-            <TouchableOpacity
-              style={[styles.menuCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
-              onPress={() => navigation.navigate('SchoolAdmissions', { mode: 'inbox' })}
-            >
-              <View style={[styles.menuCardIcon, { backgroundColor: '#00968815' }]}><GraduationCap size={22} color="#009688" /></View>
-              <Text style={[styles.menuText, { color: colors.text.primary }]}>Demandes d’admission</Text>
-              <ChevronRight size={18} color={colors.text.disabled} />
-            </TouchableOpacity>
+            renderToolCard('Demandes d’admission', <GraduationCap />, '#009688', 'SchoolAdmissions', { mode: 'inbox' })
           )}
+          {renderToolCard('Rapports & analytics', <Clock />, '#FF9800', 'SchoolReports')}
+          {renderToolCard('Répertoire mondial', <Search />, colors.primary, 'SchoolDirectory')}
+        </View>
 
-          <TouchableOpacity style={[styles.menuCard, { backgroundColor: colors.surface, borderColor: colors.border }, isWide && { flex: 1, marginRight: 10 }]} onPress={() => navigation.navigate('SchoolClasses')}>
-            <View style={[styles.menuCardIcon, { backgroundColor: '#4CAF5015' }]}><GraduationCap size={22} color="#4CAF50" /></View>
-            <Text style={[styles.menuText, { color: colors.text.primary }]}>Gestion des Classes</Text>
-            <ChevronRight size={18} color={colors.text.disabled} />
-          </TouchableOpacity>
+        <View style={styles.sectionHeading}>
+          <Text style={[styles.sectionTitle, { color: colors.text.primary, fontSize: normalize(18) }]}>Pédagogie & résultats</Text>
+          <Text style={[styles.sectionSubtitle, { color: colors.text.secondary }]}>Suivez les cours, évaluations et bulletins</Text>
+        </View>
+        <View style={[styles.menuGrid, isWide && styles.tabletRow]}>
+          {renderToolCard('Classes', <GraduationCap />, '#4CAF50', 'SchoolClasses')}
+          {renderToolCard('Horaires & cours', <BookOpen />, '#2196F3', 'SchoolSchedule')}
+          {renderToolCard('Notes & évaluations', <BookOpen />, '#3F51B5', 'SchoolGrades')}
+          {renderToolCard('Bulletins & certificats', <GraduationCap />, '#009688', 'SchoolAcademicDocuments')}
+          {renderToolCard('Cahier de préparation', <BookOpen />, '#673AB7', 'SchoolPreparation')}
+          {renderToolCard('Présences', <Clock />, '#00BCD4', 'SchoolAttendance')}
+        </View>
 
-          <TouchableOpacity style={[styles.menuCard, { backgroundColor: colors.surface, borderColor: colors.border }, isWide && { flex: 1, marginRight: 10 }]} onPress={() => navigation.navigate('SchoolSchedule')}>
-            <View style={[styles.menuCardIcon, { backgroundColor: '#2196F315' }]}><BookOpen size={22} color="#2196F3" /></View>
-            <Text style={[styles.menuText, { color: colors.text.primary }]}>Horaires & Cours</Text>
-            <ChevronRight size={18} color={colors.text.disabled} />
-          </TouchableOpacity>
-
-          <TouchableOpacity style={[styles.menuCard, { backgroundColor: colors.surface, borderColor: colors.border }, isWide && { flex: 1 }]} onPress={() => navigation.navigate('SchoolFees')}>
-            <View style={[styles.menuCardIcon, { backgroundColor: '#FF980015' }]}><DollarSign size={22} color="#FF9800" /></View>
-            <Text style={[styles.menuText, { color: colors.text.primary }]}>Frais Scolaires</Text>
-            <ChevronRight size={18} color={colors.text.disabled} />
-          </TouchableOpacity>
-
-          <TouchableOpacity style={[styles.menuCard, { backgroundColor: colors.surface, borderColor: colors.border }]} onPress={() => navigation.navigate('SchoolDirectory')}>
-            <View style={[styles.menuCardIcon, { backgroundColor: colors.primary + '14' }]}><Search size={22} color={colors.primary} /></View>
-            <Text style={[styles.menuText, { color: colors.text.primary }]}>Répertoire mondial</Text>
-            <ChevronRight size={18} color={colors.text.disabled} />
-          </TouchableOpacity>
+        <View style={styles.sectionHeading}>
+          <Text style={[styles.sectionTitle, { color: colors.text.primary, fontSize: normalize(18) }]}>Services aux familles</Text>
+          <Text style={[styles.sectionSubtitle, { color: colors.text.secondary }]}>Organisez les repas, déplacements et frais scolaires</Text>
+        </View>
+        <View style={[styles.menuGrid, isWide && styles.tabletRow]}>
+          {renderToolCard('Cantine', <DollarSign />, '#FF9800', 'SchoolCanteen')}
+          {renderToolCard('Transport scolaire', <School />, '#2196F3', 'SchoolTransport')}
+          {renderToolCard('Frais scolaires', <DollarSign />, '#4CAF50', 'SchoolFees')}
         </View>
       </ScrollView>
     </SafeAreaView>

@@ -16,9 +16,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft, Plus, BookOpen, Filter, Search, Edit, Trash2, FileText, Check, X, BarChart3, Download } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
 import apiService from '../services/api.service';
+import SimpleChart from '../components/SimpleChart';
+import DashboardLiveBadge from '../components/DashboardLiveBadge';
+import SchoolFormSteps from '../components/SchoolFormSteps';
+import useDashboardLiveRefresh from '../hooks/useDashboardLiveRefresh';
 
-export default function SchoolGradesScreen({ navigation }: any) {
+export default function SchoolGradesScreen({ navigation, route }: any) {
   const { colors, normalize } = useTheme();
+  const isTeacher = ['enseignant', 'professeur'].includes(route?.params?.schoolRole);
   const { width: windowWidth } = useWindowDimensions();
   const isTablet = windowWidth > 768;
 
@@ -36,6 +41,10 @@ export default function SchoolGradesScreen({ navigation }: any) {
   // États pour les modales
   const [showAddEvaluation, setShowAddEvaluation] = useState(false);
   const [showAddGrades, setShowAddGrades] = useState(false);
+  const [evaluationStep, setEvaluationStep] = useState(0);
+  const [gradeStep, setGradeStep] = useState(0);
+  const [evaluationError, setEvaluationError] = useState('');
+  const [gradeError, setGradeError] = useState('');
   const [selectedEvaluation, setSelectedEvaluation] = useState<any>(null);
   const [studentsForGrades, setStudentsForGrades] = useState<any[]>([]);
 
@@ -52,11 +61,11 @@ export default function SchoolGradesScreen({ navigation }: any) {
   const [grades, setGrades] = useState<Record<string, { score: string; comment: string }>>({});
 
   useEffect(() => {
-    fetchData();
+    void fetchData();
   }, []);
 
-  const fetchData = async () => {
-    setLoading(true);
+  const fetchData = async (showLoader = true) => {
+    if (showLoader) setLoading(true);
     try {
       const [evalRes, subjRes, clsRes] = await Promise.all([
         apiService.getSchoolEvaluations(),
@@ -65,19 +74,36 @@ export default function SchoolGradesScreen({ navigation }: any) {
       ]);
 
       if (evalRes.success) setEvaluations(evalRes.data || []);
+      else if (showLoader) Alert.alert('Évaluations', evalRes.error || 'Impossible de charger les évaluations.');
       if (subjRes.success) setSubjects(subjRes.data || []);
       if (clsRes.success) setClasses(clsRes.data || []);
     } catch (e) {
       console.error('Error fetching data:', e);
-      Alert.alert('Erreur', 'Impossible de charger les données');
+      if (showLoader) Alert.alert('Erreur', 'Impossible de charger les données');
     } finally {
-      setLoading(false);
+      if (showLoader) setLoading(false);
     }
   };
 
+  useDashboardLiveRefresh(() => fetchData(false));
+
+  const evaluationChartRows = evaluations.filter((item) => Number(item.grades_count) > 0);
+
   const handleAddEvaluation = async () => {
-    if (!evaluationTitle.trim() || !evaluationDate) {
-      Alert.alert('Attention', 'Veuillez remplir le titre et la date de l\'évaluation.');
+    if (!evaluationTitle.trim() || (isTeacher && !evaluationClassId)) {
+      setEvaluationStep(!evaluationTitle.trim() ? 0 : 1);
+      setEvaluationError(isTeacher && !evaluationClassId ? 'Choisissez une classe autorisée pour cette évaluation.' : 'Saisissez le titre de l’évaluation.');
+      return;
+    }
+    if (!evaluationDate || !/^\d{4}-\d{2}-\d{2}$/.test(evaluationDate) || !Number.isFinite(Number(evaluationMaxScore)) || Number(evaluationMaxScore) <= 0) {
+      setEvaluationStep(2);
+      setEvaluationError('Saisissez une date valide et un score maximum supérieur à zéro.');
+      return;
+    }
+    const parsedEvaluationDate = new Date(`${evaluationDate}T00:00:00.000Z`);
+    if (Number.isNaN(parsedEvaluationDate.getTime()) || parsedEvaluationDate.toISOString().slice(0, 10) !== evaluationDate) {
+      setEvaluationStep(2);
+      setEvaluationError('La date d’évaluation n’est pas valide.');
       return;
     }
 
@@ -96,8 +122,10 @@ export default function SchoolGradesScreen({ navigation }: any) {
       if (res.success) {
         Alert.alert('Succès', 'Évaluation créée avec succès !');
         resetEvaluationForm();
+        setEvaluationStep(0);
+        setEvaluationError('');
         setShowAddEvaluation(false);
-        fetchData();
+        await fetchData(false);
       } else {
         Alert.alert('Erreur', res.error || 'Impossible de créer l\'évaluation.');
       }
@@ -123,6 +151,12 @@ export default function SchoolGradesScreen({ navigation }: any) {
       Alert.alert('Attention', 'Veuillez saisir au moins une note.');
       return;
     }
+    const invalidGrade = gradesArray.find((grade) => !Number.isFinite(grade.score) || grade.score < 0 || grade.score > Number(selectedEvaluation.max_score || 20));
+    if (invalidGrade) {
+      setGradeStep(0);
+      setGradeError(`Chaque note doit être comprise entre 0 et ${selectedEvaluation.max_score || 20}.`);
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -131,8 +165,10 @@ export default function SchoolGradesScreen({ navigation }: any) {
       if (res.success) {
         Alert.alert('Succès', 'Notes enregistrées avec succès !');
         resetGradesForm();
+        setGradeStep(0);
+        setGradeError('');
         setShowAddGrades(false);
-        fetchData();
+        await fetchData(false);
       } else {
         Alert.alert('Erreur', res.error || 'Impossible d\'enregistrer les notes.');
       }
@@ -199,12 +235,49 @@ export default function SchoolGradesScreen({ navigation }: any) {
     setEvaluationMaxScore('20');
     setEvaluationDate('');
     setEvaluationDescription('');
+    setEvaluationStep(0);
+    setEvaluationError('');
   };
 
   const resetGradesForm = () => {
     setSelectedEvaluation(null);
     setStudentsForGrades([]);
     setGrades({});
+    setGradeStep(0);
+    setGradeError('');
+  };
+
+  const advanceEvaluationForm = () => {
+    if (evaluationStep === 0 && !evaluationTitle.trim()) {
+      setEvaluationError('Saisissez le titre de l’évaluation.');
+      return;
+    }
+    if (evaluationStep === 1 && isTeacher && !evaluationClassId) {
+      setEvaluationError('Choisissez votre classe.');
+      return;
+    }
+    if (evaluationStep === 2) {
+      void handleAddEvaluation();
+      return;
+    }
+    setEvaluationError('');
+    setEvaluationStep((current) => Math.min(current + 1, 2));
+  };
+
+  const advanceGradeForm = () => {
+    if (gradeStep === 0) {
+      const maxScore = Number(selectedEvaluation?.max_score || 20);
+      const entries = Object.values(grades).filter((grade) => grade.score.trim());
+      if (!entries.length || entries.some((grade) => !Number.isFinite(Number(grade.score)) || Number(grade.score) < 0 || Number(grade.score) > maxScore)) {
+        setGradeError(`Saisissez au moins une note comprise entre 0 et ${maxScore}.`);
+        return;
+      }
+      setGradeError('');
+      setGradeStep(1);
+      return;
+    }
+    setGradeStep(0);
+    setGradeError('');
   };
 
   const filteredEvaluations = evaluations.filter(e => {
@@ -228,9 +301,9 @@ export default function SchoolGradesScreen({ navigation }: any) {
 
   if (loading) {
     return (
-      <View style={[styles.centered, { backgroundColor: colors.background }]}>
+      <SafeAreaView style={[styles.centered, { backgroundColor: colors.background }]}>
         <ActivityIndicator size="large" color={colors.primary} />
-      </View>
+      </SafeAreaView>
     );
   }
 
@@ -250,6 +323,15 @@ export default function SchoolGradesScreen({ navigation }: any) {
           <Plus size={22} color={colors.primary} />
         </TouchableOpacity>
       </View>
+      <View style={styles.liveContainer}><DashboardLiveBadge /></View>
+      <SimpleChart
+        title="Notes saisies par évaluation"
+        data={evaluationChartRows.map((item) => Number(item.grades_count) || 0)}
+        labels={evaluationChartRows.map((item) => item.title)}
+        color="#4CAF50"
+        height={85}
+        showStats={false}
+      />
 
       {/* Barre de Recherche */}
       <View style={{ paddingHorizontal: 20, paddingTop: 15 }}>
@@ -425,6 +507,7 @@ export default function SchoolGradesScreen({ navigation }: any) {
         onRequestClose={() => setShowAddEvaluation(false)}
       >
         <View style={styles.modalOverlay}>
+          <SafeAreaView edges={['top', 'bottom']} style={styles.modalSafeArea}>
           <View style={[styles.modalContent, { backgroundColor: colors.surface, maxWidth: isTablet ? 500 : '90%' }]}>
             <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
               <Text style={[styles.modalTitle, { color: colors.text.primary }]}>Nouvelle Évaluation</Text>
@@ -433,138 +516,133 @@ export default function SchoolGradesScreen({ navigation }: any) {
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={styles.modalBody}>
-              <Text style={[styles.formLabel, { color: colors.text.secondary }]}>Titre de l'évaluation *</Text>
-              <TextInput
-                style={[styles.formInput, { color: colors.text.primary, borderColor: colors.border }]}
-                placeholder="Ex: Interrogation de Mathématiques"
-                placeholderTextColor={colors.text.disabled}
-                value={evaluationTitle}
-                onChangeText={setEvaluationTitle}
-              />
-
-              <Text style={[styles.formLabel, { color: colors.text.secondary }]}>Type d'évaluation</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 15 }}>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  {evaluationTypes.map(type => (
-                    <TouchableOpacity
-                      key={type.value}
-                      style={[
-                        styles.typeChip,
-                        evaluationType === type.value && { backgroundColor: colors.primary, borderColor: colors.primary }
-                      ]}
-                      onPress={() => setEvaluationType(type.value)}
-                    >
-                      <Text style={{
-                        color: evaluationType === type.value ? '#fff' : colors.text.primary,
-                        fontSize: 12,
-                        fontWeight: evaluationType === type.value ? 'bold' : 'normal'
-                      }}>
-                        {type.label}
-                      </Text>
+            <SchoolFormSteps steps={['Évaluation', 'Classe & matière', 'Barème & date']} activeStep={evaluationStep} />
+            <ScrollView style={styles.modalBody} keyboardShouldPersistTaps="handled">
+              {evaluationStep === 0 ? (
+                <>
+                  <Text style={[styles.formLabel, { color: colors.text.secondary }]}>Titre de l'évaluation *</Text>
+                  <TextInput
+                    style={[styles.formInput, { color: colors.text.primary, borderColor: colors.border }]}
+                    placeholder="Ex: Interrogation de Mathématiques"
+                    placeholderTextColor={colors.text.disabled}
+                    value={evaluationTitle}
+                    onChangeText={(value) => { setEvaluationTitle(value); setEvaluationError(''); }}
+                  />
+                  <Text style={[styles.formLabel, { color: colors.text.secondary }]}>Type d'évaluation *</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 15 }}>
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      {evaluationTypes.map(type => (
+                        <TouchableOpacity
+                          key={type.value}
+                          style={[styles.typeChip, evaluationType === type.value && { backgroundColor: colors.primary, borderColor: colors.primary }]}
+                          onPress={() => setEvaluationType(type.value)}
+                        >
+                          <Text style={{ color: evaluationType === type.value ? '#fff' : colors.text.primary, fontSize: 12, fontWeight: evaluationType === type.value ? 'bold' : 'normal' }}>
+                            {type.label}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </ScrollView>
+                </>
+              ) : evaluationStep === 1 ? (
+                <>
+                  <Text style={[styles.formLabel, { color: colors.text.secondary }]}>Classe {isTeacher ? '*' : '(facultatif)'}</Text>
+                  <ScrollView style={{ maxHeight: 140, marginBottom: 15, borderWidth: 1, borderColor: colors.border, borderRadius: 8 }}>
+                    {!isTeacher && (
+                      <TouchableOpacity style={[styles.selectItem, !evaluationClassId && { backgroundColor: colors.primary + '20' }]} onPress={() => setEvaluationClassId('')}>
+                        <Text style={{ color: colors.text.primary }}>Toutes les classes</Text>
+                        {!evaluationClassId && <Check size={16} color={colors.primary} />}
+                      </TouchableOpacity>
+                    )}
+                    {classes.map((schoolClass) => (
+                      <TouchableOpacity
+                        key={schoolClass.id}
+                        style={[styles.selectItem, evaluationClassId === schoolClass.id && { backgroundColor: colors.primary + '20' }]}
+                        onPress={() => { setEvaluationClassId(schoolClass.id); setEvaluationError(''); }}
+                      >
+                        <Text style={{ color: colors.text.primary }}>{schoolClass.name} ({schoolClass.level})</Text>
+                        {evaluationClassId === schoolClass.id && <Check size={16} color={colors.primary} />}
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                  <Text style={[styles.formLabel, { color: colors.text.secondary }]}>Matière (facultative)</Text>
+                  <ScrollView style={{ maxHeight: 120, marginBottom: 15, borderWidth: 1, borderColor: colors.border, borderRadius: 8 }}>
+                    <TouchableOpacity style={[styles.selectItem, !evaluationSubjectId && { backgroundColor: colors.primary + '20' }]} onPress={() => setEvaluationSubjectId('')}>
+                      <Text style={{ color: colors.text.primary }}>Toutes les matières</Text>
+                      {!evaluationSubjectId && <Check size={16} color={colors.primary} />}
                     </TouchableOpacity>
-                  ))}
-                </View>
-              </ScrollView>
-
-              <Text style={[styles.formLabel, { color: colors.text.secondary }]}>Classe (optionnel)</Text>
-              <ScrollView style={{ maxHeight: 120, marginBottom: 15, borderWidth: 1, borderColor: colors.border, borderRadius: 8 }}>
-                <TouchableOpacity
-                  style={[styles.selectItem, !evaluationClassId && { backgroundColor: colors.primary + '20' }]}
-                  onPress={() => setEvaluationClassId('')}
-                >
-                  <Text style={{ color: colors.text.primary }}>Toutes les classes</Text>
-                  {!evaluationClassId && <Check size={16} color={colors.primary} />}
-                </TouchableOpacity>
-                {classes.map(c => (
-                  <TouchableOpacity
-                    key={c.id}
-                    style={[styles.selectItem, evaluationClassId === c.id && { backgroundColor: colors.primary + '20' }]}
-                    onPress={() => setEvaluationClassId(c.id)}
-                  >
-                    <Text style={{ color: colors.text.primary }}>{c.name} ({c.level})</Text>
-                    {evaluationClassId === c.id && <Check size={16} color={colors.primary} />}
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-
-              <Text style={[styles.formLabel, { color: colors.text.secondary }]}>Matière (optionnel)</Text>
-              <ScrollView style={{ maxHeight: 120, marginBottom: 15, borderWidth: 1, borderColor: colors.border, borderRadius: 8 }}>
-                <TouchableOpacity
-                  style={[styles.selectItem, !evaluationSubjectId && { backgroundColor: colors.primary + '20' }]}
-                  onPress={() => setEvaluationSubjectId('')}
-                >
-                  <Text style={{ color: colors.text.primary }}>Toutes les matières</Text>
-                  {!evaluationSubjectId && <Check size={16} color={colors.primary} />}
-                </TouchableOpacity>
-                {subjects.map(s => (
-                  <TouchableOpacity
-                    key={s.id}
-                    style={[styles.selectItem, evaluationSubjectId === s.id && { backgroundColor: colors.primary + '20' }]}
-                    onPress={() => setEvaluationSubjectId(s.id)}
-                  >
-                    <Text style={{ color: colors.text.primary }}>{s.name}</Text>
-                    {evaluationSubjectId === s.id && <Check size={16} color={colors.primary} />}
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-
-              <View style={{ flexDirection: 'row', gap: 15 }}>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.formLabel, { color: colors.text.secondary }]}>Score maximum</Text>
+                    {subjects.map(subject => (
+                      <TouchableOpacity
+                        key={subject.id}
+                        style={[styles.selectItem, evaluationSubjectId === subject.id && { backgroundColor: colors.primary + '20' }]}
+                        onPress={() => setEvaluationSubjectId(subject.id)}
+                      >
+                        <Text style={{ color: colors.text.primary }}>{subject.name}</Text>
+                        {evaluationSubjectId === subject.id && <Check size={16} color={colors.primary} />}
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                </>
+              ) : (
+                <>
+                  <Text style={[styles.formLabel, { color: colors.text.secondary }]}>Score maximum *</Text>
                   <TextInput
                     style={[styles.formInput, { color: colors.text.primary, borderColor: colors.border }]}
                     placeholder="20"
                     placeholderTextColor={colors.text.disabled}
                     value={evaluationMaxScore}
-                    onChangeText={setEvaluationMaxScore}
-                    keyboardType="numeric"
+                    onChangeText={(value) => { setEvaluationMaxScore(value); setEvaluationError(''); }}
+                    keyboardType="decimal-pad"
                   />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.formLabel, { color: colors.text.secondary }]}>Date *</Text>
+                  <Text style={[styles.formLabel, { color: colors.text.secondary }]}>Date (AAAA-MM-JJ) *</Text>
                   <TextInput
                     style={[styles.formInput, { color: colors.text.primary, borderColor: colors.border }]}
-                    placeholder="YYYY-MM-DD"
+                    placeholder="AAAA-MM-JJ"
                     placeholderTextColor={colors.text.disabled}
                     value={evaluationDate}
-                    onChangeText={setEvaluationDate}
+                    onChangeText={(value) => { setEvaluationDate(value); setEvaluationError(''); }}
                   />
-                </View>
-              </View>
-
-              <Text style={[styles.formLabel, { color: colors.text.secondary }]}>Description (optionnel)</Text>
-              <TextInput
-                style={[styles.formTextArea, { color: colors.text.primary, borderColor: colors.border }]}
-                placeholder="Description détaillée de l'évaluation..."
-                placeholderTextColor={colors.text.disabled}
-                value={evaluationDescription}
-                onChangeText={setEvaluationDescription}
-                multiline
-                numberOfLines={3}
-              />
+                  <Text style={[styles.formLabel, { color: colors.text.secondary }]}>Description (facultative)</Text>
+                  <TextInput
+                    style={[styles.formTextArea, { color: colors.text.primary, borderColor: colors.border }]}
+                    placeholder="Description détaillée de l'évaluation..."
+                    placeholderTextColor={colors.text.disabled}
+                    value={evaluationDescription}
+                    onChangeText={setEvaluationDescription}
+                    multiline
+                    numberOfLines={3}
+                  />
+                </>
+              )}
+              {!!evaluationError && <Text style={[styles.formError, { color: colors.danger }]}>{evaluationError}</Text>}
             </ScrollView>
 
             <View style={[styles.modalFooter, { borderTopColor: colors.border }]}>
               <TouchableOpacity
                 style={[styles.modalButton, { borderColor: colors.border }]}
-                onPress={() => { resetEvaluationForm(); setShowAddEvaluation(false); }}
+                onPress={() => {
+                  if (evaluationStep > 0) setEvaluationStep((current) => current - 1);
+                  else { resetEvaluationForm(); setShowAddEvaluation(false); }
+                  setEvaluationError('');
+                }}
               >
-                <Text style={{ color: colors.text.primary }}>Annuler</Text>
+                <Text style={{ color: colors.text.primary }}>{evaluationStep > 0 ? 'Retour' : 'Annuler'}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.modalButton, { backgroundColor: colors.primary }]}
-                onPress={handleAddEvaluation}
+                onPress={advanceEvaluationForm}
                 disabled={submitting}
               >
                 {submitting ? (
                   <ActivityIndicator color="#fff" size="small" />
                 ) : (
-                  <Text style={{ color: '#fff', fontWeight: 'bold' }}>Créer l'évaluation</Text>
+                  <Text style={{ color: '#fff', fontWeight: 'bold' }}>{evaluationStep < 2 ? 'Continuer' : 'Créer l’évaluation'}</Text>
                 )}
               </TouchableOpacity>
             </View>
           </View>
+          </SafeAreaView>
         </View>
       </Modal>
 
@@ -576,7 +654,8 @@ export default function SchoolGradesScreen({ navigation }: any) {
         onRequestClose={() => setShowAddGrades(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: colors.surface, maxWidth: isTablet ? 600 : '95%', maxHeight: '80%' }]}>
+          <SafeAreaView edges={['top', 'bottom']} style={styles.modalSafeArea}>
+          <View style={[styles.modalContent, { backgroundColor: colors.surface, maxWidth: isTablet ? 600 : '95%', maxHeight: '85%' }]}>
             <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
               <View>
                 <Text style={[styles.modalTitle, { color: colors.text.primary }]}>
@@ -591,7 +670,8 @@ export default function SchoolGradesScreen({ navigation }: any) {
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={styles.modalBody}>
+            <SchoolFormSteps steps={['Notes', 'Commentaires & confirmation']} activeStep={gradeStep} />
+            <ScrollView style={styles.modalBody} keyboardShouldPersistTaps="handled">
               {studentsForGrades.length === 0 ? (
                 <View style={styles.emptyContainer}>
                   <Text style={{ color: colors.text.secondary, textAlign: 'center' }}>
@@ -609,65 +689,62 @@ export default function SchoolGradesScreen({ navigation }: any) {
                     </View>
 
                     <View style={styles.gradeInputs}>
-                      <TextInput
-                        style={[styles.scoreInput, {
-                          color: colors.text.primary,
-                          borderColor: colors.border,
-                          backgroundColor: colors.background
-                        }]}
-                        placeholder="Score"
-                        placeholderTextColor={colors.text.disabled}
-                        value={grades[student.id]?.score || ''}
-                        onChangeText={(text) => {
-                          setGrades(prev => ({
-                            ...prev,
-                            [student.id]: { ...prev[student.id], score: text }
-                          }));
-                        }}
-                        keyboardType="numeric"
-                      />
-                      <TextInput
-                        style={[styles.commentInput, {
-                          color: colors.text.primary,
-                          borderColor: colors.border,
-                          backgroundColor: colors.background
-                        }]}
-                        placeholder="Commentaire"
-                        placeholderTextColor={colors.text.disabled}
-                        value={grades[student.id]?.comment || ''}
-                        onChangeText={(text) => {
-                          setGrades(prev => ({
-                            ...prev,
-                            [student.id]: { ...prev[student.id], comment: text }
-                          }));
-                        }}
-                      />
+                      {gradeStep === 0 ? (
+                        <TextInput
+                          style={[styles.scoreInput, { color: colors.text.primary, borderColor: colors.border, backgroundColor: colors.background }]}
+                          placeholder="Score"
+                          placeholderTextColor={colors.text.disabled}
+                          value={grades[student.id]?.score || ''}
+                          onChangeText={(text) => {
+                            setGradeError('');
+                            setGrades(prev => ({ ...prev, [student.id]: { ...prev[student.id], score: text } }));
+                          }}
+                          keyboardType="decimal-pad"
+                        />
+                      ) : (
+                        <>
+                          <Text style={[styles.reviewScore, { color: colors.primary }]}>Note : {grades[student.id]?.score || '—'} / {selectedEvaluation?.max_score || 20}</Text>
+                          <TextInput
+                            style={[styles.commentInput, { color: colors.text.primary, borderColor: colors.border, backgroundColor: colors.background }]}
+                            placeholder="Commentaire (facultatif)"
+                            placeholderTextColor={colors.text.disabled}
+                            value={grades[student.id]?.comment || ''}
+                            onChangeText={(text) => setGrades(prev => ({ ...prev, [student.id]: { ...prev[student.id], comment: text } }))}
+                          />
+                        </>
+                      )}
                     </View>
                   </View>
                 ))
               )}
+              {!!gradeError && <Text style={[styles.formError, { color: colors.danger }]}>{gradeError}</Text>}
             </ScrollView>
 
             <View style={[styles.modalFooter, { borderTopColor: colors.border }]}>
               <TouchableOpacity
                 style={[styles.modalButton, { borderColor: colors.border }]}
-                onPress={() => { resetGradesForm(); setShowAddGrades(false); }}
+                onPress={() => {
+                  if (gradeStep > 0) setGradeStep(0);
+                  else { resetGradesForm(); setShowAddGrades(false); }
+                  setGradeError('');
+                }}
               >
-                <Text style={{ color: colors.text.primary }}>Annuler</Text>
+                <Text style={{ color: colors.text.primary }}>{gradeStep > 0 ? 'Retour' : 'Annuler'}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.modalButton, { backgroundColor: colors.primary }]}
-                onPress={handleAddGrades}
+                onPress={gradeStep === 0 ? advanceGradeForm : handleAddGrades}
                 disabled={submitting}
               >
                 {submitting ? (
                   <ActivityIndicator color="#fff" size="small" />
                 ) : (
-                  <Text style={{ color: '#fff', fontWeight: 'bold' }}>Enregistrer les notes</Text>
+                  <Text style={{ color: '#fff', fontWeight: 'bold' }}>{gradeStep === 0 ? 'Continuer' : 'Enregistrer les notes'}</Text>
                 )}
               </TouchableOpacity>
             </View>
           </View>
+          </SafeAreaView>
         </View>
       </Modal>
     </SafeAreaView>
@@ -677,6 +754,9 @@ export default function SchoolGradesScreen({ navigation }: any) {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   centered: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  liveContainer: { alignItems: 'flex-end', paddingHorizontal: 20, paddingTop: 10 },
+  modalSafeArea: { flex: 1, width: '100%', justifyContent: 'center', alignItems: 'center', paddingHorizontal: 10 },
+  formError: { fontSize: 12, marginTop: 4, marginBottom: 8 },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -882,5 +962,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 6,
     paddingHorizontal: 8
-  }
+  },
+  reviewScore: { fontSize: 12, fontWeight: '700', marginRight: 4 }
 });

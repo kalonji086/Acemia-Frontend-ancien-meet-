@@ -16,6 +16,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft, Plus, Calendar, Users, CheckCircle, XCircle, Clock, Filter, Search, BarChart3, Download } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
 import apiService from '../services/api.service';
+import PieChart from '../components/PieChart';
+import DashboardLiveBadge from '../components/DashboardLiveBadge';
+import SchoolFormSteps from '../components/SchoolFormSteps';
+import useDashboardLiveRefresh from '../hooks/useDashboardLiveRefresh';
 
 export default function SchoolAttendanceScreen({ navigation, route }: any) {
   const { colors, normalize } = useTheme();
@@ -41,17 +45,18 @@ export default function SchoolAttendanceScreen({ navigation, route }: any) {
   const [selectedDate, setSelectedDate] = useState('');
   const [selectedClassId, setSelectedClassId] = useState('');
   const [attendanceRecords, setAttendanceRecords] = useState<Record<string, string>>({});
+  const [attendanceStep, setAttendanceStep] = useState(0);
+  const [attendanceFormError, setAttendanceFormError] = useState('');
 
   // Form states pour nouvelle date
   const [newDate, setNewDate] = useState('');
 
   useEffect(() => {
-    fetchData();
-    fetchStats();
+    void Promise.all([fetchData(), fetchStats()]);
   }, []);
 
-  const fetchData = async () => {
-    setLoading(true);
+  const fetchData = async (showLoader = true) => {
+    if (showLoader) setLoading(true);
     try {
       const [attRes, studRes, clsRes] = await Promise.all([
         apiService.getSchoolAttendance(),
@@ -60,13 +65,16 @@ export default function SchoolAttendanceScreen({ navigation, route }: any) {
       ]);
 
       if (attRes.success) setAttendance(attRes.data || []);
+      else if (showLoader) Alert.alert('Présences', attRes.error || 'Impossible de charger les présences.');
       if (studRes.success) setStudents(studRes.data || []);
+      else if (showLoader) Alert.alert('Élèves', studRes.error || 'Impossible de charger les élèves.');
       if (clsRes.success) setClasses(clsRes.data || []);
+      else if (showLoader) Alert.alert('Classes', clsRes.error || 'Impossible de charger les classes.');
     } catch (e) {
       console.error('Error fetching data:', e);
-      Alert.alert('Erreur', 'Impossible de charger les données');
+      if (showLoader) Alert.alert('Erreur', 'Impossible de charger les données');
     } finally {
-      setLoading(false);
+      if (showLoader) setLoading(false);
     }
   };
 
@@ -75,7 +83,7 @@ export default function SchoolAttendanceScreen({ navigation, route }: any) {
       const res = await apiService.getSchoolAttendanceStats();
       if (res.success) {
         setStats(res.data || res.stats);
-      }
+      } else console.error('Unable to load attendance statistics', res.error);
     } catch (e) {
       console.error('Error fetching stats:', e);
     }
@@ -83,7 +91,8 @@ export default function SchoolAttendanceScreen({ navigation, route }: any) {
 
   const loadClassForAttendance = (classId: string, date: string) => {
     setSelectedClassId(classId);
-    setSelectedDate(date || new Date().toISOString().split('T')[0]);
+    const effectiveDate = date || new Date().toISOString().split('T')[0];
+    setSelectedDate(effectiveDate);
 
     // Filtrer les élèves de la classe sélectionnée
     const classStudents = students.filter(s => s.class_id === classId);
@@ -93,18 +102,19 @@ export default function SchoolAttendanceScreen({ navigation, route }: any) {
     classStudents.forEach(student => {
       // Vérifier s'il y a déjà un enregistrement pour cette date
       const existingRecord = attendance.find(
-        a => a.student_id === student.id && a.date === (date || new Date().toISOString().split('T')[0])
+        a => a.student_id === student.id && String(a.date).slice(0, 10) === effectiveDate
       );
       initialRecords[student.id] = existingRecord?.status || 'present';
     });
 
     setAttendanceRecords(initialRecords);
-    setShowRecordAttendance(true);
+    setAttendanceStep(1);
+    setAttendanceFormError('');
   };
 
   const handleRecordAttendance = async () => {
-    if (!selectedDate || Object.keys(attendanceRecords).length === 0) {
-      Alert.alert('Attention', 'Veuillez sélectionner une date et au moins un élève.');
+    if (!isValidDate(selectedDate || newDate) || !selectedClassId || Object.keys(attendanceRecords).length === 0) {
+      setAttendanceFormError('Choisissez une date, une classe et au moins un élève.');
       return;
     }
 
@@ -126,8 +136,7 @@ export default function SchoolAttendanceScreen({ navigation, route }: any) {
         Alert.alert('Succès', 'Présences enregistrées avec succès !');
         setShowRecordAttendance(false);
         resetAttendanceForm();
-        fetchData();
-        fetchStats();
+        await Promise.all([fetchData(false), fetchStats()]);
       } else {
         Alert.alert('Erreur', res.error || 'Impossible d\'enregistrer les présences.');
       }
@@ -143,6 +152,31 @@ export default function SchoolAttendanceScreen({ navigation, route }: any) {
     setSelectedClassId('');
     setAttendanceRecords({});
     setNewDate('');
+    setAttendanceStep(0);
+    setAttendanceFormError('');
+  };
+
+  const isValidDate = (value: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const parsedDate = new Date(`${value}T00:00:00Z`);
+    return !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === value;
+  };
+
+  const continueAttendanceForm = () => {
+    const date = selectedDate || newDate;
+    if (!isValidDate(date)) {
+      setAttendanceFormError('Saisissez une date valide au format AAAA-MM-JJ.');
+      return;
+    }
+    if (!selectedClassId) {
+      setAttendanceFormError('Sélectionnez une classe.');
+      return;
+    }
+    if (!students.some((student) => student.class_id === selectedClassId)) {
+      setAttendanceFormError('Aucun élève n’est inscrit dans cette classe.');
+      return;
+    }
+    loadClassForAttendance(selectedClassId, date);
   };
 
   const getStatusColor = (status: string) => {
@@ -180,7 +214,7 @@ export default function SchoolAttendanceScreen({ navigation, route }: any) {
       a.student_name.toLowerCase().includes(searchQuery.toLowerCase());
 
     const matchesClass = !filterClassId || a.class_id === filterClassId;
-    const matchesDate = !filterDate || a.date === filterDate;
+    const matchesDate = !filterDate || String(a.date).slice(0, 10) === filterDate;
     const matchesStatus = !filterStatus || a.status === filterStatus;
 
     return matchesSearch && matchesClass && matchesDate && matchesStatus;
@@ -193,11 +227,22 @@ export default function SchoolAttendanceScreen({ navigation, route }: any) {
     { value: 'late', label: 'En retard', color: '#2196F3' }
   ];
 
+  useDashboardLiveRefresh(async () => {
+    await Promise.all([fetchData(false), fetchStats()]);
+  });
+
+  const attendanceChartData = [
+    { label: 'Présents', value: Number(stats?.present) || 0, color: '#4CAF50' },
+    { label: 'Absents', value: Number(stats?.absent) || 0, color: '#F44336' },
+    { label: 'Excusés', value: Number(stats?.excused) || 0, color: '#FF9800' },
+    { label: 'En retard', value: Number(stats?.late) || 0, color: '#2196F3' }
+  ];
+
   if (loading) {
     return (
-      <View style={[styles.centered, { backgroundColor: colors.background }]}>
+      <SafeAreaView style={[styles.centered, { backgroundColor: colors.background }]}>
         <ActivityIndicator size="large" color={colors.primary} />
-      </View>
+      </SafeAreaView>
     );
   }
 
@@ -214,7 +259,13 @@ export default function SchoolAttendanceScreen({ navigation, route }: any) {
           <TouchableOpacity
             style={[styles.addHeaderBtn, { backgroundColor: colors.primary + '15' }]}
             onPress={() => {
-              setNewDate(new Date().toISOString().split('T')[0]);
+              const today = new Date().toISOString().split('T')[0];
+              setNewDate(today);
+              setSelectedDate(today);
+              setSelectedClassId('');
+              setAttendanceRecords({});
+              setAttendanceStep(0);
+              setAttendanceFormError('');
               setShowRecordAttendance(true);
             }}
           >
@@ -222,6 +273,9 @@ export default function SchoolAttendanceScreen({ navigation, route }: any) {
           </TouchableOpacity>
         )}
       </View>
+
+      <View style={styles.liveContainer}><DashboardLiveBadge /></View>
+      <PieChart title="Répartition des présences" data={attendanceChartData} size={132} />
 
       {/* Statistiques */}
       {stats && (
@@ -414,7 +468,8 @@ export default function SchoolAttendanceScreen({ navigation, route }: any) {
         onRequestClose={() => setShowRecordAttendance(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: colors.surface, maxWidth: isTablet ? 500 : '90%', maxHeight: '80%' }]}>
+          <SafeAreaView edges={['top', 'bottom']} style={styles.modalSafeArea}>
+          <View style={[styles.modalContent, { backgroundColor: colors.surface, maxWidth: isTablet ? 500 : '90%', maxHeight: '85%' }]}>
             <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
               <Text style={[styles.modalTitle, { color: colors.text.primary }]}>Enregistrer les Présences</Text>
               <TouchableOpacity onPress={() => { resetAttendanceForm(); setShowRecordAttendance(false); }}>
@@ -422,138 +477,111 @@ export default function SchoolAttendanceScreen({ navigation, route }: any) {
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={styles.modalBody}>
+            <SchoolFormSteps steps={['Date & classe', 'Appel des élèves']} activeStep={attendanceStep} />
+            <ScrollView style={styles.modalBody} keyboardShouldPersistTaps="handled">
               {/* Sélection de la date */}
-              <Text style={[styles.formLabel, { color: colors.text.secondary }]}>Date *</Text>
-              <TextInput
-                style={[styles.formInput, { color: colors.text.primary, borderColor: colors.border }]}
-                placeholder="YYYY-MM-DD"
-                placeholderTextColor={colors.text.disabled}
-                value={selectedDate || newDate}
-                onChangeText={(text) => {
-                  if (selectedClassId) {
-                    setSelectedDate(text);
-                  } else {
-                    setNewDate(text);
-                  }
-                }}
-              />
-
-              {/* Sélection de la classe */}
-              <Text style={[styles.formLabel, { color: colors.text.secondary }]}>Classe *</Text>
-              {classes.length === 0 ? (
-                <Text style={{ color: colors.text.secondary, textAlign: 'center', marginBottom: 15 }}>
-                  Aucune classe disponible. Veuillez d'abord créer des classes.
-                </Text>
-              ) : (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 20 }}>
-                  <View style={{ flexDirection: 'row', gap: 8 }}>
-                    {classes.map(c => (
-                      <TouchableOpacity
-                        key={c.id}
-                        style={[
-                          styles.classChip,
-                          { borderColor: colors.border },
-                          (selectedClassId === c.id || (!selectedClassId && newDate)) && {
-                            backgroundColor: colors.primary + '20',
-                            borderColor: colors.primary
-                          }
-                        ]}
-                        onPress={() => {
-                          if (newDate) {
-                            loadClassForAttendance(c.id, newDate);
-                          } else {
-                            setSelectedClassId(c.id);
-                          }
-                        }}
-                      >
-                        <Text style={{
-                          color: selectedClassId === c.id ? colors.primary : colors.text.primary,
-                          fontWeight: selectedClassId === c.id ? 'bold' : 'normal'
-                        }}>
-                          {c.name}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                </ScrollView>
-              )}
-
-              {/* Liste des élèves pour enregistrement */}
-              {selectedClassId && (
+              {attendanceStep === 0 ? (
                 <>
-                  <Text style={[styles.formLabel, { color: colors.text.secondary }]}>
-                    Élèves de la classe ({Object.keys(attendanceRecords).length})
-                  </Text>
-
-                  {students.filter(s => s.class_id === selectedClassId).length === 0 ? (
+                  <Text style={[styles.formLabel, { color: colors.text.secondary }]}>Date *</Text>
+                  <TextInput
+                    style={[styles.formInput, { color: colors.text.primary, borderColor: colors.border }]}
+                    placeholder="AAAA-MM-JJ"
+                    placeholderTextColor={colors.text.disabled}
+                    value={selectedDate || newDate}
+                    onChangeText={(value) => {
+                      setSelectedDate(value);
+                      setNewDate(value);
+                      setAttendanceFormError('');
+                    }}
+                  />
+                  <Text style={[styles.formLabel, { color: colors.text.secondary }]}>Classe *</Text>
+                  {classes.length === 0 ? (
                     <Text style={{ color: colors.text.secondary, textAlign: 'center', marginBottom: 15 }}>
-                      Aucun élève dans cette classe.
+                      Aucune classe disponible. Veuillez d'abord créer des classes.
                     </Text>
                   ) : (
-                    students
-                      .filter(s => s.class_id === selectedClassId)
-                      .map(student => (
-                        <View key={student.id} style={[styles.studentRow, { borderBottomColor: colors.border }]}>
-                          <View style={{ flex: 1 }}>
-                            <Text style={[styles.studentName, { color: colors.text.primary }]}>{student.full_name}</Text>
-                          </View>
-
-                          <View style={styles.statusButtons}>
-                            {attendanceStatuses.map(status => (
-                              <TouchableOpacity
-                                key={status.value}
-                                style={[
-                                  styles.statusButton,
-                                  attendanceRecords[student.id] === status.value && {
-                                    backgroundColor: status.color,
-                                    borderColor: status.color
-                                  }
-                                ]}
-                                onPress={() => {
-                                  setAttendanceRecords(prev => ({
-                                    ...prev,
-                                    [student.id]: status.value
-                                  }));
-                                }}
-                              >
-                                <Text style={{
-                                  color: attendanceRecords[student.id] === status.value ? '#fff' : status.color,
-                                  fontSize: 12,
-                                  fontWeight: 'bold'
-                                }}>
-                                  {status.label.charAt(0)}
-                                </Text>
-                              </TouchableOpacity>
-                            ))}
-                          </View>
-                        </View>
-                      ))
+                    <View style={styles.classChoices}>
+                      {classes.map((schoolClass) => (
+                        <TouchableOpacity
+                          key={schoolClass.id}
+                          style={[
+                            styles.classChip,
+                            { borderColor: colors.border },
+                            selectedClassId === schoolClass.id && { backgroundColor: colors.primary + '20', borderColor: colors.primary }
+                          ]}
+                          onPress={() => { setSelectedClassId(schoolClass.id); setAttendanceFormError(''); }}
+                        >
+                          <Text style={{ color: selectedClassId === schoolClass.id ? colors.primary : colors.text.primary, fontWeight: selectedClassId === schoolClass.id ? 'bold' : 'normal' }}>
+                            {schoolClass.name}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
                   )}
                 </>
+              ) : (
+                <>
+                  <Text style={[styles.formLabel, { color: colors.text.secondary }]}>
+                    Appel du {selectedDate} · {classes.find((item) => item.id === selectedClassId)?.name}
+                  </Text>
+                  {students.filter((student) => student.class_id === selectedClassId).map((student) => (
+                    <View key={student.id} style={[styles.studentRow, { borderBottomColor: colors.border }]}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.studentName, { color: colors.text.primary }]}>{student.full_name}</Text>
+                      </View>
+                      <View style={styles.statusButtons}>
+                        {attendanceStatuses.map((status) => (
+                          <TouchableOpacity
+                            key={status.value}
+                            accessibilityRole="button"
+                            accessibilityLabel={`${student.full_name}: ${status.label}`}
+                            style={[
+                              styles.statusButton,
+                              attendanceRecords[student.id] === status.value && { backgroundColor: status.color, borderColor: status.color }
+                            ]}
+                            onPress={() => {
+                              setAttendanceFormError('');
+                              setAttendanceRecords((previous) => ({ ...previous, [student.id]: status.value }));
+                            }}
+                          >
+                            <Text style={{ color: attendanceRecords[student.id] === status.value ? '#fff' : status.color, fontSize: 12, fontWeight: 'bold' }}>
+                              {status.label.charAt(0)}
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    </View>
+                  ))}
+                </>
               )}
+              {!!attendanceFormError && <Text style={[styles.formError, { color: colors.danger }]}>{attendanceFormError}</Text>}
             </ScrollView>
 
             <View style={[styles.modalFooter, { borderTopColor: colors.border }]}>
               <TouchableOpacity
                 style={[styles.modalButton, { borderColor: colors.border }]}
-                onPress={() => { resetAttendanceForm(); setShowRecordAttendance(false); }}
+                onPress={() => {
+                  if (attendanceStep > 0) setAttendanceStep(0);
+                  else { resetAttendanceForm(); setShowRecordAttendance(false); }
+                  setAttendanceFormError('');
+                }}
               >
-                <Text style={{ color: colors.text.primary }}>Annuler</Text>
+                <Text style={{ color: colors.text.primary }}>{attendanceStep > 0 ? 'Retour' : 'Annuler'}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.modalButton, { backgroundColor: colors.primary }]}
-                onPress={handleRecordAttendance}
-                disabled={submitting || !selectedDate || Object.keys(attendanceRecords).length === 0}
+                onPress={attendanceStep === 0 ? continueAttendanceForm : handleRecordAttendance}
+                disabled={submitting}
               >
                 {submitting ? (
                   <ActivityIndicator color="#fff" size="small" />
                 ) : (
-                  <Text style={{ color: '#fff', fontWeight: 'bold' }}>Enregistrer</Text>
+                  <Text style={{ color: '#fff', fontWeight: 'bold' }}>{attendanceStep === 0 ? 'Continuer' : 'Enregistrer'}</Text>
                 )}
               </TouchableOpacity>
             </View>
           </View>
+          </SafeAreaView>
         </View>
       </Modal>}
     </SafeAreaView>
@@ -563,6 +591,9 @@ export default function SchoolAttendanceScreen({ navigation, route }: any) {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   centered: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  liveContainer: { alignItems: 'flex-end', paddingHorizontal: 20, paddingTop: 10 },
+  modalSafeArea: { flex: 1, width: '100%', justifyContent: 'center', alignItems: 'center', paddingHorizontal: 10 },
+  formError: { fontSize: 12, marginTop: 4, marginBottom: 8 },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -739,6 +770,7 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     borderWidth: 1
   },
+  classChoices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 },
   studentRow: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -4,6 +4,7 @@ import {
   Text,
   StyleSheet,
   ScrollView,
+  TextInput,
   TouchableOpacity,
   ActivityIndicator,
   Alert,
@@ -16,6 +17,22 @@ import { useTheme } from '../context/ThemeContext';
 import apiService from '../services/api.service';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
+import SimpleChart from '../components/SimpleChart';
+import DashboardLiveBadge from '../components/DashboardLiveBadge';
+import SchoolFormSteps from '../components/SchoolFormSteps';
+import useDashboardLiveRefresh from '../hooks/useDashboardLiveRefresh';
+
+const initialReportStartDate = () => {
+  const date = new Date();
+  date.setMonth(date.getMonth() - 3);
+  return date.toISOString().split('T')[0];
+};
+
+const isValidDateInput = (value: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsedDate = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === value;
+};
 
 export default function SchoolReportsScreen({ navigation, route }: any) {
   const { colors, normalize } = useTheme();
@@ -28,6 +45,10 @@ export default function SchoolReportsScreen({ navigation, route }: any) {
   const [selectedReportType, setSelectedReportType] = useState('academic_performance');
   const [reportData, setReportData] = useState<any>(null);
   const [stats, setStats] = useState<any>(null);
+  const [reportStep, setReportStep] = useState(0);
+  const [startDate, setStartDate] = useState(initialReportStartDate);
+  const [endDate, setEndDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [reportFormError, setReportFormError] = useState('');
 
   const reportTypes = [
     {
@@ -57,8 +78,8 @@ export default function SchoolReportsScreen({ navigation, route }: any) {
     fetchStats();
   }, []);
 
-  const fetchStats = async () => {
-    setLoading(true);
+  const fetchStats = async (showLoader = true) => {
+    if (showLoader) setLoading(true);
     try {
       // Récupérer les statistiques de base
       const [attendanceRes, studentsRes, classesRes] = await Promise.all([
@@ -77,23 +98,34 @@ export default function SchoolReportsScreen({ navigation, route }: any) {
     } catch (e) {
       console.error('Error fetching stats:', e);
     } finally {
-      setLoading(false);
+      if (showLoader) setLoading(false);
     }
   };
 
+  useDashboardLiveRefresh(async () => {
+    await fetchStats(false);
+    if (reportData) {
+      const response = await apiService.getSchoolReports({ reportType: selectedReportType, startDate, endDate });
+      if (response.success) setReportData(response.data);
+      else console.error('Unable to refresh school report', response.error);
+    }
+  });
+
   const generateReport = async (reportType: string) => {
     setSelectedReportType(reportType);
+    if (!isValidDateInput(startDate) || !isValidDateInput(endDate) || startDate > endDate) {
+      setReportFormError('Saisissez une période valide, avec le début avant la fin.');
+      setReportStep(1);
+      return;
+    }
+    setReportFormError('');
     setGeneratingReport(true);
 
     try {
-      const startDate = new Date();
-      startDate.setMonth(startDate.getMonth() - 3); // 3 derniers mois
-      const endDate = new Date();
-
       const res = await apiService.getSchoolReports({
         reportType,
-        startDate: startDate.toISOString().split('T')[0],
-        endDate: endDate.toISOString().split('T')[0]
+        startDate,
+        endDate
       });
 
       if (res.success) {
@@ -175,12 +207,20 @@ export default function SchoolReportsScreen({ navigation, route }: any) {
 
   const renderAcademicPerformanceReport = () => {
     if (!reportData) return null;
+    const classesWithScores = (reportData.byClass || []).filter((item: any) => Number(item.average_score) > 0);
 
     return (
       <View style={styles.reportSection}>
         <Text style={[styles.sectionTitle, { color: colors.text.primary }]}>
           Performance par Classe
         </Text>
+
+        <SimpleChart
+          title="Moyenne réelle par classe"
+          data={classesWithScores.map((item: any) => Number(item.average_score))}
+          labels={classesWithScores.map((item: any) => item.class_name || 'Classe')}
+          color="#4CAF50"
+        />
 
         {reportData.byClass && reportData.byClass.length > 0 ? (
           reportData.byClass.map((item: any, index: number) => (
@@ -250,12 +290,22 @@ export default function SchoolReportsScreen({ navigation, route }: any) {
 
   const renderFinancialReport = () => {
     if (!reportData) return null;
+    const feeSummary = (reportData.summary || []).find((item: any) => String(item.category).toLowerCase().includes('frais'));
+    const totalPaid = Number(feeSummary?.total_paid) || 0;
+    const totalBalance = Number(feeSummary?.total_balance) || 0;
 
     return (
       <View style={styles.reportSection}>
         <Text style={[styles.sectionTitle, { color: colors.text.primary }]}>
           Résumé Financier
         </Text>
+
+        <SimpleChart
+          title="Encaissements et solde réel ($)"
+          data={feeSummary ? [totalPaid, totalBalance] : []}
+          labels={['Payé', 'Solde']}
+          color="#2196F3"
+        />
 
         {reportData.summary && reportData.summary.length > 0 ? (
           reportData.summary.map((item: any, index: number) => (
@@ -330,12 +380,20 @@ export default function SchoolReportsScreen({ navigation, route }: any) {
 
   const renderAttendanceReport = () => {
     if (!reportData) return null;
+    const monthlySummary = reportData.monthlySummary || [];
 
     return (
       <View style={styles.reportSection}>
         <Text style={[styles.sectionTitle, { color: colors.text.primary }]}>
           Résumé Mensuel des Présences
         </Text>
+
+        <SimpleChart
+          title="Taux de présence réel par mois (%)"
+          data={monthlySummary.map((item: any) => Number(item.presence_rate) || 0).reverse()}
+          labels={monthlySummary.map((item: any) => new Date(item.month).toLocaleDateString('fr-FR', { month: 'short' })).reverse()}
+          color="#FF9800"
+        />
 
         {reportData.monthlySummary && reportData.monthlySummary.length > 0 ? (
           reportData.monthlySummary.map((item: any, index: number) => (
@@ -397,9 +455,9 @@ export default function SchoolReportsScreen({ navigation, route }: any) {
 
   if (loading && !reportData) {
     return (
-      <View style={[styles.centered, { backgroundColor: colors.background }]}>
+      <SafeAreaView style={[styles.centered, { backgroundColor: colors.background }]}>
         <ActivityIndicator size="large" color={colors.primary} />
-      </View>
+      </SafeAreaView>
     );
   }
 
@@ -412,10 +470,11 @@ export default function SchoolReportsScreen({ navigation, route }: any) {
         <Text style={[styles.headerTitle, { color: colors.text.primary, fontSize: normalize(18) }]}>
           Rapports & Analytics
         </Text>
-        <TouchableOpacity onPress={fetchStats}>
+        <TouchableOpacity onPress={() => void fetchStats()}>
           <RefreshCw size={22} color={colors.primary} />
         </TouchableOpacity>
       </View>
+      <View style={styles.liveContainer}><DashboardLiveBadge /></View>
 
       {/* Statistiques rapides */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ paddingHorizontal: 20, paddingTop: 15 }}>
@@ -450,37 +509,79 @@ export default function SchoolReportsScreen({ navigation, route }: any) {
         </View>
       </ScrollView>
 
-      {/* Sélection du type de rapport */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ paddingHorizontal: 20, paddingTop: 15 }}>
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          {reportTypes.map(report => (
+      <SchoolFormSteps steps={['Type de rapport', 'Période & génération']} activeStep={reportStep} />
+      {reportStep === 0 ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ paddingHorizontal: 20, paddingTop: 8, maxHeight: 180 }}>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            {reportTypes.map(report => (
+              <TouchableOpacity
+                key={report.id}
+                style={[
+                  styles.reportTypeCard,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: selectedReportType === report.id ? report.color : colors.border,
+                    borderWidth: selectedReportType === report.id ? 2 : 1
+                  }
+                ]}
+                onPress={() => { setSelectedReportType(report.id); setReportData(null); setReportFormError(''); setReportStep(1); }}
+                disabled={generatingReport}
+              >
+                {report.icon}
+                <Text style={[styles.reportTypeTitle, { color: colors.text.primary, marginTop: 8 }]}>
+                  {report.title}
+                </Text>
+                <Text style={[styles.reportTypeDescription, { color: colors.text.secondary }]} numberOfLines={2}>
+                  {report.description}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </ScrollView>
+      ) : (
+        <View style={[styles.periodForm, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <Text style={[styles.periodTitle, { color: colors.text.primary }]}>
+            Période — {reportTypes.find((report) => report.id === selectedReportType)?.title}
+          </Text>
+          <View style={styles.periodRow}>
+            <View style={styles.periodField}>
+              <Text style={[styles.periodLabel, { color: colors.text.secondary }]}>Du</Text>
+              <TextInput
+                value={startDate}
+                onChangeText={(value) => { setStartDate(value); setReportFormError(''); }}
+                style={[styles.periodInput, { color: colors.text.primary, backgroundColor: colors.background, borderColor: colors.border }]}
+                placeholder="AAAA-MM-JJ"
+                placeholderTextColor={colors.text.disabled}
+                accessibilityLabel="Date de début du rapport"
+              />
+            </View>
+            <View style={styles.periodField}>
+              <Text style={[styles.periodLabel, { color: colors.text.secondary }]}>Au</Text>
+              <TextInput
+                value={endDate}
+                onChangeText={(value) => { setEndDate(value); setReportFormError(''); }}
+                style={[styles.periodInput, { color: colors.text.primary, backgroundColor: colors.background, borderColor: colors.border }]}
+                placeholder="AAAA-MM-JJ"
+                placeholderTextColor={colors.text.disabled}
+                accessibilityLabel="Date de fin du rapport"
+              />
+            </View>
+          </View>
+          {!!reportFormError && <Text style={[styles.reportFormError, { color: colors.danger }]}>{reportFormError}</Text>}
+          <View style={styles.periodActions}>
+            <TouchableOpacity style={[styles.periodBack, { borderColor: colors.border }]} onPress={() => { setReportStep(0); setReportFormError(''); }}>
+              <Text style={{ color: colors.text.primary, fontWeight: '700' }}>Retour</Text>
+            </TouchableOpacity>
             <TouchableOpacity
-              key={report.id}
-              style={[
-                styles.reportTypeCard,
-                {
-                  backgroundColor: colors.surface,
-                  borderColor: selectedReportType === report.id ? report.color : colors.border,
-                  borderWidth: selectedReportType === report.id ? 2 : 1
-                }
-              ]}
-              onPress={() => generateReport(report.id)}
+              style={[styles.periodGenerate, { backgroundColor: colors.primary }]}
+              onPress={() => void generateReport(selectedReportType)}
               disabled={generatingReport}
             >
-              {report.icon}
-              <Text style={[styles.reportTypeTitle, { color: colors.text.primary, marginTop: 8 }]}>
-                {report.title}
-              </Text>
-              <Text style={[styles.reportTypeDescription, { color: colors.text.secondary }]} numberOfLines={2}>
-                {report.description}
-              </Text>
-              {generatingReport && selectedReportType === report.id && (
-                <ActivityIndicator size="small" color={report.color} style={{ marginTop: 8 }} />
-              )}
+              {generatingReport ? <ActivityIndicator color="#fff" /> : <Text style={styles.periodGenerateText}>Générer le rapport</Text>}
             </TouchableOpacity>
-          ))}
+          </View>
         </View>
-      </ScrollView>
+      )}
 
       {/* Contenu du rapport */}
       <ScrollView style={styles.reportContent}>
@@ -795,5 +896,17 @@ const styles = StyleSheet.create({
     fontSize: 11,
     marginTop: 15,
     fontStyle: 'italic'
-  }
+  },
+  liveContainer: { paddingHorizontal: 20, paddingTop: 10 },
+  periodForm: { marginHorizontal: 20, marginTop: 8, marginBottom: 8, padding: 14, borderRadius: 16, borderWidth: 1 },
+  periodTitle: { fontSize: 14, fontWeight: '800', marginBottom: 10 },
+  periodRow: { flexDirection: 'row', gap: 10 },
+  periodField: { flex: 1 },
+  periodLabel: { fontSize: 12, fontWeight: '700', marginBottom: 5 },
+  periodInput: { minHeight: 44, borderWidth: 1, borderRadius: 9, paddingHorizontal: 10 },
+  reportFormError: { marginTop: 7, fontSize: 12, fontWeight: '600' },
+  periodActions: { flexDirection: 'row', gap: 10, marginTop: 12 },
+  periodBack: { minWidth: 85, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: 9 },
+  periodGenerate: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 9 },
+  periodGenerateText: { color: '#fff', fontWeight: '700' },
 });

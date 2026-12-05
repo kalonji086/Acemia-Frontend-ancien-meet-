@@ -33,9 +33,11 @@ import apiService from '../services/api.service';
 import socketService from '../services/socket.service';
 import SimpleChart from '../components/SimpleChart';
 import PieChart from '../components/PieChart';
+import DashboardLiveBadge from '../components/DashboardLiveBadge';
 import SideMenu from '../components/SideMenu';
 import { SOCKET_URL } from '../utils/constants';
 import { Image } from 'react-native';
+import useDashboardLiveRefresh from '../hooks/useDashboardLiveRefresh';
 
 export default function NewEmployerDashboard({ navigation }: any) {
   const { colors, normalize, isDark } = useTheme();
@@ -60,9 +62,8 @@ export default function NewEmployerDashboard({ navigation }: any) {
   const [chartData, setChartData] = useState({
     views: [0, 0, 0, 0, 0, 0, 0],
     applications: [0, 0, 0, 0, 0, 0, 0],
-    categories: [
-      { label: 'Aucune donnée', value: 1, color: '#ccc' }
-    ]
+    labels: [] as string[],
+    categories: [] as Array<{ label: string; value: number; color: string }>
   });
 
   useEffect(() => {
@@ -70,7 +71,6 @@ export default function NewEmployerDashboard({ navigation }: any) {
 
     // Sockets pour temps réel
     socketService.on('employer:new_application', (data: any) => {
-      fetchDashboardData(); // Recharger stats et listes
       Alert.alert('Nouveauté !', `Nouvelle candidature pour: ${data.jobTitle}`);
     });
 
@@ -132,9 +132,8 @@ export default function NewEmployerDashboard({ navigation }: any) {
         setChartData({
           views: d.dailyViews,
           applications: d.dailyApplications,
-          categories: d.categories.length > 0 ? d.categories : [
-            { label: 'Aucune donnée', value: 1, color: colors.border }
-          ]
+          labels: d.dailyLabels || [],
+          categories: Array.isArray(d.categories) ? d.categories : []
         });
       }
     } catch (error) {
@@ -157,6 +156,8 @@ export default function NewEmployerDashboard({ navigation }: any) {
       setRecentChats([]);
     }
   };
+
+  useDashboardLiveRefresh(fetchDashboardData, ['employer:new_application']);
 
   const handleExportData = async () => {
     try {
@@ -192,7 +193,7 @@ export default function NewEmployerDashboard({ navigation }: any) {
     void fetchDashboardData();
   };
 
-  const renderStatCard = (title: string, value: string | number, icon: any, color: string, change?: number) => (
+  const renderStatCard = (title: string, value: string | number, icon: any, color: string) => (
     <View style={[
       styles.statCard,
       { backgroundColor: colors.surface, borderColor: colors.border },
@@ -202,19 +203,6 @@ export default function NewEmployerDashboard({ navigation }: any) {
         <View style={[styles.statIcon, { backgroundColor: color + '20' }]}>
           {React.cloneElement(icon, { color, size: normalize(20) })}
         </View>
-        {change !== undefined && (
-          <View style={[
-            styles.changeBadge,
-            { backgroundColor: change >= 0 ? '#4CAF50' + '20' : '#FF3B30' + '20' }
-          ]}>
-            <Text style={[
-              styles.changeText,
-              { color: change >= 0 ? '#4CAF50' : '#FF3B30' }
-            ]}>
-              {change >= 0 ? '+' : ''}{change}%
-            </Text>
-          </View>
-        )}
       </View>
       <Text style={[styles.statValue, { color: colors.text.primary }]}>{value}</Text>
       <Text style={[styles.statTitle, { color: colors.text.secondary }]}>{title}</Text>
@@ -309,6 +297,7 @@ export default function NewEmployerDashboard({ navigation }: any) {
           ]}
           showsVerticalScrollIndicator={false}
         >
+          <DashboardLiveBadge />
           <View style={[styles.dashboardHero, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={[styles.heroEyebrow, { color: colors.primary }]}>ESPACE EMPLOYEUR</Text>
@@ -330,10 +319,10 @@ export default function NewEmployerDashboard({ navigation }: any) {
 
           {/* Statistiques en temps réel */}
           <View style={styles.statsGrid}>
-            {renderStatCard('Offres actives', stats.activeJobs, <Briefcase />, colors.primary, 2)}
-            {renderStatCard('Candidatures', stats.totalApplications, <Users />, '#4CAF50', 5)}
-            {renderStatCard('Vues totales', stats.totalViews, <Eye />, '#2196F3', 8)}
-            {renderStatCard('Taux conversion', `${stats.conversionRate}%`, <TrendingUp />, '#FF9800', 1)}
+            {renderStatCard('Offres actives', stats.activeJobs, <Briefcase />, colors.primary)}
+            {renderStatCard('Candidatures', stats.totalApplications, <Users />, '#4CAF50')}
+            {renderStatCard('Vues totales', stats.totalViews, <Eye />, '#2196F3')}
+            {renderStatCard('Taux conversion', `${stats.conversionRate}%`, <TrendingUp />, '#FF9800')}
           </View>
 
           {/* Graphiques */}
@@ -344,7 +333,7 @@ export default function NewEmployerDashboard({ navigation }: any) {
             <SimpleChart
               title="Vues par jour (7 derniers jours)"
               data={chartData.views}
-              labels={['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim']}
+              labels={chartData.labels}
               color="#2196F3"
               height={180}
             />
@@ -352,7 +341,7 @@ export default function NewEmployerDashboard({ navigation }: any) {
             <SimpleChart
               title="Candidatures par jour"
               data={chartData.applications}
-              labels={['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim']}
+              labels={chartData.labels}
               color="#4CAF50"
               height={180}
             />

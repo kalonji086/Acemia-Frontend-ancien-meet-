@@ -8,24 +8,54 @@ import {
 } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
 import apiService from '../services/api.service';
+import SimpleChart from '../components/SimpleChart';
+import DashboardLiveBadge from '../components/DashboardLiveBadge';
+import useDashboardLiveRefresh from '../hooks/useDashboardLiveRefresh';
 
 export default function SchoolStaffDashboard({ route, navigation }: any) {
   const { user, role } = route.params;
   const { colors, normalize } = useTheme();
+  const roleCategoryLabels: Record<string, string> = {
+    prefet: 'Préfecture',
+    directeur: 'Direction',
+    enseignant: 'Enseignants',
+    professeur: 'Professeurs'
+  };
   const { width: windowWidth } = useWindowDimensions();
   const isTablet = windowWidth > 768;
   const [loading, setLoading] = useState(true);
   const [portal, setPortal] = useState<any>(null);
+  const moduleForScreen: Record<string, string> = {
+    SchoolStudents: 'students',
+    SchoolClasses: 'classes',
+    SchoolSchedule: 'schedules',
+    SchoolFees: 'fees',
+    SchoolAccounts: 'account-requests',
+    SchoolParents: 'parents',
+    SchoolGrades: 'evaluations',
+    SchoolAttendance: 'attendance',
+    SchoolReports: 'reports',
+    SchoolAdmissions: 'admissions',
+    SchoolAcademicDocuments: 'documents',
+    SchoolCanteen: 'canteen',
+    SchoolTransport: 'transport',
+    SchoolPreparation: 'preparations'
+  };
 
-  const loadPortal = useCallback(async () => {
-    setLoading(true);
-    const response = await apiService.getSchoolPortalDashboard();
-    if (response.success) {
-      setPortal(response.data);
-    } else {
-      Alert.alert('Espace Personnel', response.error || 'Impossible de charger les données scolaires.');
+  const loadPortal = useCallback(async (showLoading = true) => {
+    if (showLoading) setLoading(true);
+    try {
+      const response = await apiService.getSchoolPortalDashboard();
+      if (response.success) {
+        setPortal(response.data);
+      } else if (showLoading) {
+        Alert.alert('Espace Personnel', response.error || 'Impossible de charger les données scolaires.');
+      } else {
+        console.warn('School staff dashboard refresh failed', response.error);
+      }
+    } finally {
+      if (showLoading) setLoading(false);
     }
-    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -35,19 +65,26 @@ export default function SchoolStaffDashboard({ route, navigation }: any) {
     });
   }, [loadPortal]);
 
-  const renderModule = (label: string, icon: any, color: string, screen: string, extraParams: Record<string, unknown> = {}) => (
-    <TouchableOpacity
-      key={label}
-      style={[styles.moduleCard, { backgroundColor: colors.surface, borderColor: colors.border }, isTablet && { width: '31%' }]}
-      accessibilityRole="button"
-      onPress={() => navigation.navigate(screen, { schoolRole: role, ...extraParams })}
-    >
-      <View style={[styles.moduleIcon, { backgroundColor: color + '15' }]}>
-        {React.cloneElement(icon, { color, size: normalize(24) })}
-      </View>
-      <Text style={[styles.moduleLabel, { color: colors.text.primary, fontSize: normalize(14) }]}>{label}</Text>
-    </TouchableOpacity>
-  );
+  useDashboardLiveRefresh(() => loadPortal(false));
+
+  const renderModule = (label: string, icon: any, color: string, screen: string, extraParams: Record<string, unknown> = {}) => {
+    const assigned = portal?.moduleAssignment;
+    const moduleName = moduleForScreen[screen];
+    if (assigned?.customized && moduleName && !assigned.modules?.includes(moduleName)) return null;
+    return (
+      <TouchableOpacity
+        key={label}
+        style={[styles.moduleCard, { backgroundColor: colors.surface, borderColor: colors.border }, isTablet && { width: '31%' }]}
+        accessibilityRole="button"
+        onPress={() => navigation.navigate(screen, { schoolRole: role, ...extraParams })}
+      >
+        <View style={[styles.moduleIcon, { backgroundColor: color + '15' }]}>
+          {React.cloneElement(icon, { color, size: normalize(24) })}
+        </View>
+        <Text style={[styles.moduleLabel, { color: colors.text.primary, fontSize: normalize(14) }]}>{label}</Text>
+      </TouchableOpacity>
+    );
+  };
 
   const renderRoleSpecificModules = () => {
     switch (role) {
@@ -58,6 +95,10 @@ export default function SchoolStaffDashboard({ route, navigation }: any) {
             {renderModule('Rapports scolaires', <FileText />, '#FF9800', 'SchoolReports')}
             {renderModule('Élèves & Classes', <Users />, '#2196F3', 'SchoolStudents')}
             {renderModule('Horaires scolaires', <Calendar />, '#9C27B0', 'SchoolSchedule')}
+            {renderModule('Cahier de préparation', <BookOpen />, '#3F51B5', 'SchoolPreparation')}
+            {renderModule('Bulletins & certificats', <FileText />, '#009688', 'SchoolAcademicDocuments')}
+            {renderModule('Cantine', <DollarSign />, '#FF9800', 'SchoolCanteen')}
+            {renderModule('Transport scolaire', <Calendar />, '#2196F3', 'SchoolTransport')}
           </>
         );
       case 'directeur':
@@ -73,6 +114,10 @@ export default function SchoolStaffDashboard({ route, navigation }: any) {
             {renderModule('Présences', <ListChecks />, '#00BCD4', 'SchoolAttendance')}
             {renderModule('Comptes Parents', <UserRound />, '#795548', 'SchoolParents')}
             {renderModule('Demandes d’admission', <GraduationCap />, '#009688', 'SchoolAdmissions', { mode: 'inbox' })}
+            {renderModule('Cahier de préparation', <BookOpen />, '#3F51B5', 'SchoolPreparation')}
+            {renderModule('Bulletins & certificats', <FileText />, '#009688', 'SchoolAcademicDocuments')}
+            {renderModule('Cantine', <DollarSign />, '#FF9800', 'SchoolCanteen')}
+            {renderModule('Transport scolaire', <Calendar />, '#2196F3', 'SchoolTransport')}
           </>
         );
       case 'enseignant':
@@ -81,6 +126,7 @@ export default function SchoolStaffDashboard({ route, navigation }: any) {
             {renderModule('Appel de Classe', <ListChecks />, '#00BCD4', 'SchoolAttendance')}
             {renderModule('Élèves de mes classes', <BookOpen />, '#795548', 'SchoolStudents')}
             {renderModule('Mes Horaires', <Calendar />, '#4CAF50', 'SchoolSchedule')}
+            {renderModule('Préparer mes cours', <FileText />, '#3F51B5', 'SchoolPreparation')}
           </>
         );
       case 'professeur':
@@ -89,6 +135,7 @@ export default function SchoolStaffDashboard({ route, navigation }: any) {
             {renderModule('Gestion des Cours', <BookOpen />, '#3F51B5', 'SchoolSchedule')}
             {renderModule('Saisie des Notes', <BarChart3 />, '#FF9800', 'SchoolGrades')}
             {renderModule('Mes Élèves', <Users />, '#2196F3', 'SchoolStudents')}
+            {renderModule('Préparer mes cours', <FileText />, '#3F51B5', 'SchoolPreparation')}
           </>
         );
       default:
@@ -102,6 +149,8 @@ export default function SchoolStaffDashboard({ route, navigation }: any) {
 
   const staff = portal?.staff || user;
   const stats = portal?.stats || {};
+  const attendanceTrend = Array.isArray(stats.attendanceTrend) ? stats.attendanceTrend : [];
+  const attendanceLabels = attendanceTrend.map((point: any) => String(point.day || '').slice(5).replace('-', '/'));
   const logout = async () => {
     await apiService.logoutSchoolSession();
     navigation.replace('SchoolLogin');
@@ -123,7 +172,28 @@ export default function SchoolStaffDashboard({ route, navigation }: any) {
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        <Text style={[styles.sectionTitle, { color: colors.text.primary, fontSize: normalize(16) }]}>Modules de Gestion</Text>
+        <DashboardLiveBadge />
+        {attendanceTrend.length > 0 && (
+          <>
+            <SimpleChart
+              title="Présences · 7 derniers jours"
+              data={attendanceTrend.map((point: any) => Math.max(0, Number(point.total) - Number(point.absent)))}
+              labels={attendanceLabels}
+              color="#16A36A"
+              height={170}
+            />
+            <SimpleChart
+              title="Absences · 7 derniers jours"
+              data={attendanceTrend.map((point: any) => Number(point.absent) || 0)}
+              labels={attendanceLabels}
+              color={colors.danger}
+              height={170}
+            />
+          </>
+        )}
+        <Text style={[styles.sectionTitle, { color: colors.text.primary, fontSize: normalize(16) }]}>
+          Catégorie — {roleCategoryLabels[role] || 'Personnel scolaire'}
+        </Text>
         <View style={styles.moduleGrid}>
           {renderRoleSpecificModules()}
         </View>
@@ -139,7 +209,7 @@ export default function SchoolStaffDashboard({ route, navigation }: any) {
             <Text style={[styles.infoText, { color: colors.text.secondary }]}>{portal?.schedules?.length || 0} cours planifiés</Text>
           </View>
         </View>
-        <TouchableOpacity style={[styles.refreshButton, { borderColor: colors.primary }]} onPress={loadPortal}>
+        <TouchableOpacity style={[styles.refreshButton, { borderColor: colors.primary }]} onPress={() => void loadPortal()}>
           <Text style={{ color: colors.primary, fontWeight: '700' }}>Actualiser</Text>
         </TouchableOpacity>
       </ScrollView>
@@ -150,19 +220,19 @@ export default function SchoolStaffDashboard({ route, navigation }: any) {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  header: { padding: 25, flexDirection: 'row', alignItems: 'center', borderBottomWidth: 0.5, borderBottomColor: '#ddd' },
+  header: { paddingHorizontal: 20, paddingVertical: 18, flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#ddd' },
   schoolName: { fontWeight: 'bold', textTransform: 'uppercase', marginBottom: 2 },
   userName: { fontWeight: 'black' },
   roleBadge: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, marginTop: 8 },
   roleText: { fontSize: 10, fontWeight: '900' },
   logoutBtn: { padding: 10 },
-  scrollContent: { padding: 25 },
+  scrollContent: { paddingHorizontal: 20, paddingTop: 18, paddingBottom: 36 },
   sectionTitle: { fontWeight: 'bold', marginBottom: 15 },
   moduleGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
-  moduleCard: { width: '48%', padding: 20, borderRadius: 20, borderWidth: 1, marginBottom: 15, alignItems: 'center', justifyContent: 'center', height: 130 },
+  moduleCard: { width: '48%', padding: 18, borderRadius: 22, borderWidth: 1, marginBottom: 14, alignItems: 'center', justifyContent: 'center', height: 128 },
   moduleIcon: { width: 50, height: 50, borderRadius: 15, justifyContent: 'center', alignItems: 'center', marginBottom: 12 },
   moduleLabel: { fontWeight: '600', textAlign: 'center' },
-  infoCard: { padding: 20, borderRadius: 20, borderWidth: 1 },
+  infoCard: { padding: 20, borderRadius: 22, borderWidth: 1 },
   infoRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
   infoText: { marginLeft: 10, fontWeight: '500' },
   refreshButton: { alignSelf: 'center', marginTop: 18, borderWidth: 1, borderRadius: 10, paddingHorizontal: 16, paddingVertical: 10 }

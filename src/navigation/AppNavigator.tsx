@@ -59,6 +59,11 @@ import SchoolReportsScreen from '../screens/SchoolReportsScreen';
 import SchoolParentsScreen from '../screens/SchoolParentsScreen';
 import SchoolDirectoryScreen from '../screens/SchoolDirectoryScreen';
 import SchoolAdmissionsScreen from '../screens/SchoolAdmissionsScreen';
+import SchoolAccessScreen from '../screens/SchoolAccessScreen';
+import SchoolAcademicDocumentsScreen from '../screens/SchoolAcademicDocumentsScreen';
+import SchoolServicesScreen from '../screens/SchoolServicesScreen';
+import SchoolPreparationScreen from '../screens/SchoolPreparationScreen';
+import SchoolAdminTerminationsScreen from '../screens/SchoolAdminTerminationsScreen';
 import { useTheme } from '../context/ThemeContext';
 import { DefaultTheme, DarkTheme } from '@react-navigation/native';
 import { AppState, Platform } from 'react-native';
@@ -326,6 +331,12 @@ export default function AppNavigator() {
         SchoolParents: 'school/parents',
         SchoolDirectory: 'school/directory',
         SchoolAdmissions: 'school/admissions',
+        SchoolAccess: 'school/access',
+        SchoolAcademicDocuments: 'school/documents',
+        SchoolCanteen: 'school/canteen',
+        SchoolTransport: 'school/transport',
+        SchoolPreparation: 'school/preparations',
+        SchoolAdminTerminations: 'admin/school-terminations',
       },
     },
   };
@@ -615,6 +626,36 @@ export default function AppNavigator() {
         <Stack.Screen
           name="SchoolAdmissions"
           component={SchoolAdmissionsScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="SchoolAccess"
+          component={SchoolAccessScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="SchoolAcademicDocuments"
+          component={SchoolAcademicDocumentsScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="SchoolCanteen"
+          component={SchoolServicesScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="SchoolTransport"
+          component={SchoolServicesScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="SchoolPreparation"
+          component={SchoolPreparationScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="SchoolAdminTerminations"
+          component={SchoolAdminTerminationsScreen}
           options={{ headerShown: false }}
         />
       </Stack.Navigator>

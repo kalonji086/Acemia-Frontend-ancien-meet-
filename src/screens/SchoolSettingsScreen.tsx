@@ -14,6 +14,10 @@ import { ArrowLeft, Save } from 'lucide-react-native';
 
 import apiService from '../services/api.service';
 import { useTheme } from '../context/ThemeContext';
+import PieChart from '../components/PieChart';
+import DashboardLiveBadge from '../components/DashboardLiveBadge';
+import SchoolFormSteps from '../components/SchoolFormSteps';
+import useDashboardLiveRefresh from '../hooks/useDashboardLiveRefresh';
 
 type SchoolSettings = {
   schoolName: string;
@@ -38,13 +42,15 @@ export default function SchoolSettingsScreen({ navigation }: any) {
   const [settings, setSettings] = useState<SchoolSettings>(emptySettings);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [formStep, setFormStep] = useState(0);
+  const [formError, setFormError] = useState('');
 
-  const loadSettings = useCallback(async () => {
-    setLoading(true);
+  const loadSettings = useCallback(async (showLoader = true) => {
+    if (showLoader) setLoading(true);
     const res = await apiService.getSchoolSettings();
     if (!res.success) {
-      Alert.alert('Paramètres École', res.error || 'Impossible de charger les paramètres de l’école.');
-      setLoading(false);
+      if (showLoader) Alert.alert('Paramètres École', res.error || 'Impossible de charger les paramètres de l’école.');
+      if (showLoader) setLoading(false);
       return;
     }
 
@@ -57,7 +63,7 @@ export default function SchoolSettingsScreen({ navigation }: any) {
       schoolType: school.school_type || '',
       description: school.description || '',
     });
-    setLoading(false);
+    if (showLoader) setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -68,13 +74,17 @@ export default function SchoolSettingsScreen({ navigation }: any) {
     });
   }, [loadSettings]);
 
+  useDashboardLiveRefresh(() => loadSettings(false));
+
   const updateField = (field: keyof SchoolSettings, value: string) => {
     setSettings((previous) => ({ ...previous, [field]: value }));
+    setFormError('');
   };
 
   const saveSettings = async () => {
-    if (!settings.schoolName.trim() || !settings.schoolEmail.trim() || !settings.schoolType.trim()) {
-      Alert.alert('Informations requises', 'Le nom, l’e-mail et le type de l’école sont requis.');
+    if (!settings.schoolName.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(settings.schoolEmail.trim()) || !settings.schoolType.trim()) {
+      setFormStep(0);
+      setFormError('Le nom, un e-mail valide et le type de l’école sont requis.');
       return;
     }
 
@@ -85,14 +95,32 @@ export default function SchoolSettingsScreen({ navigation }: any) {
       Alert.alert('Paramètres École', res.error || 'Impossible d’enregistrer les paramètres.');
       return;
     }
+    setFormStep(0);
+    setFormError('');
     Alert.alert('Succès', 'Les paramètres de l’école ont été enregistrés.');
   };
 
+  const continueSettings = () => {
+    if (!settings.schoolName.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(settings.schoolEmail.trim()) || !settings.schoolType.trim()) {
+      setFormError('Complétez le nom, un e-mail valide et le type de l’école.');
+      return;
+    }
+    setFormError('');
+    setFormStep(1);
+  };
+
+  const profileFields = [settings.schoolName, settings.schoolEmail, settings.schoolPhone, settings.schoolAddress, settings.schoolType, settings.description];
+  const completedFields = profileFields.filter((value) => value.trim()).length;
+  const settingsChartData = [
+    { label: 'Complétés', value: completedFields, color: '#16A36A' },
+    { label: 'À compléter', value: profileFields.length - completedFields, color: '#F59E0B' },
+  ];
+
   if (loading) {
     return (
-      <View style={[styles.centered, { backgroundColor: colors.background }]}>
+      <SafeAreaView style={[styles.centered, { backgroundColor: colors.background }]}>
         <ActivityIndicator size="large" color={colors.primary} />
-      </View>
+      </SafeAreaView>
     );
   }
 
@@ -106,11 +134,16 @@ export default function SchoolSettingsScreen({ navigation }: any) {
         <View style={styles.headerSpacer} />
       </View>
 
+      <View style={styles.liveContainer}><DashboardLiveBadge /></View>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <PieChart title="Complétude du profil scolaire" data={settingsChartData} size={110} />
         <Text style={[styles.introduction, { color: colors.text.secondary }]}>
           Ces informations sont utilisées dans l’espace Promoteur et pour vos communications scolaires.
         </Text>
 
+        <SchoolFormSteps steps={['Informations scolaires', 'Coordonnées & description']} activeStep={formStep} />
+        {formStep === 0 ? (
+          <>
         <Text style={[styles.label, { color: colors.text.secondary }]}>Nom de l’école *</Text>
         <TextInput
           value={settings.schoolName}
@@ -139,6 +172,13 @@ export default function SchoolSettingsScreen({ navigation }: any) {
           placeholder="Primaire, secondaire, technique..."
           placeholderTextColor={colors.text.disabled}
         />
+            {!!formError && <Text style={[styles.formError, { color: colors.danger }]}>{formError}</Text>}
+            <TouchableOpacity style={[styles.saveButton, { backgroundColor: colors.primary }]} onPress={continueSettings}>
+              <Text style={styles.saveButtonText}>Continuer</Text>
+            </TouchableOpacity>
+          </>
+        ) : (
+          <>
 
         <Text style={[styles.label, { color: colors.text.secondary }]}>Téléphone</Text>
         <TextInput
@@ -170,6 +210,10 @@ export default function SchoolSettingsScreen({ navigation }: any) {
           textAlignVertical="top"
         />
 
+            {!!formError && <Text style={[styles.formError, { color: colors.danger }]}>{formError}</Text>}
+            <TouchableOpacity style={[styles.backButton, { borderColor: colors.border }]} onPress={() => { setFormStep(0); setFormError(''); }}>
+              <Text style={{ color: colors.text.primary, fontWeight: '700' }}>Retour</Text>
+            </TouchableOpacity>
         <TouchableOpacity
           style={[styles.saveButton, { backgroundColor: colors.primary }, saving && styles.disabledButton]}
           onPress={saveSettings}
@@ -178,6 +222,8 @@ export default function SchoolSettingsScreen({ navigation }: any) {
           {saving ? <ActivityIndicator color="#fff" /> : <Save size={20} color="#fff" />}
           <Text style={styles.saveButtonText}>Enregistrer les paramètres</Text>
         </TouchableOpacity>
+          </>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -197,4 +243,7 @@ const styles = StyleSheet.create({
   saveButton: { minHeight: 50, borderRadius: 10, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', marginTop: 8 },
   saveButtonText: { color: '#fff', fontWeight: '700', marginLeft: 9 },
   disabledButton: { opacity: 0.65 },
+  liveContainer: { paddingHorizontal: 20, paddingTop: 10 },
+  formError: { marginBottom: 10, fontSize: 12, fontWeight: '600' },
+  backButton: { minHeight: 48, borderRadius: 10, alignItems: 'center', justifyContent: 'center', borderWidth: 1, marginBottom: 10 },
 });

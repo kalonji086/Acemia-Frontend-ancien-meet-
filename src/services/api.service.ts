@@ -18,6 +18,12 @@ export interface ApiResponse<T = any> {
   frequentAbsences?: any[];
 }
 
+interface SchoolPreparationResponse extends ApiResponse {
+  preparations?: any[];
+  preparation?: any;
+  history?: any[];
+}
+
 export interface AvailabilityResponse extends ApiResponse {
   available?: boolean;
 }
@@ -955,9 +961,29 @@ class ApiService {
     } catch (e: any) { return this.handleError(e); }
   }
 
-  async sendMarketMessage(conversationId: string, content: string): Promise<ApiResponse> {
+  async sendMarketMessage(
+    conversationId: string,
+    content: string,
+    type: 'text' | 'image' | 'audio' | 'file' = 'text',
+    attachment?: { fileUrl?: string; fileName?: string; fileSize?: number; mimeType?: string; metadata?: Record<string, unknown> }
+  ): Promise<ApiResponse> {
     try {
-      const res = await this.api.post(`/market/conversations/${conversationId}/messages`, { content });
+      const res = await this.api.post(`/market/conversations/${conversationId}/messages`, {
+        content,
+        type,
+        file_url: attachment?.fileUrl,
+        file_name: attachment?.fileName,
+        file_size: attachment?.fileSize,
+        mime_type: attachment?.mimeType,
+        metadata: attachment?.metadata,
+      });
+      return res.data;
+    } catch (e: any) { return this.handleError(e); }
+  }
+
+  async toggleMarketMessageLike(conversationId: string, messageId: string): Promise<ApiResponse> {
+    try {
+      const res = await this.api.post(`/market/conversations/${conversationId}/messages/${messageId}/like`);
       return res.data;
     } catch (e: any) { return this.handleError(e); }
   }
@@ -1263,6 +1289,261 @@ class ApiService {
       });
       return res.data;
     } catch (e: any) { return this.handleError(e); }
+  }
+
+  async getSchoolAccessOverview(): Promise<ApiResponse> {
+    try { return (await this.api.get('/school/access/overview')).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async updateSchoolStaffModules(staffId: string, modules: string[]): Promise<ApiResponse> {
+    try { return (await this.api.put(`/school/access/staff/${staffId}/modules`, { modules })).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async createSchoolDelegation(data: any): Promise<ApiResponse> {
+    try { return (await this.api.post('/school/access/tasks', data)).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async getSchoolDelegations(params?: Record<string, string>): Promise<ApiResponse> {
+    try { return (await this.api.get('/school/access/tasks', { params })).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async updateSchoolDelegation(taskId: string, data: any): Promise<ApiResponse> {
+    try { return (await this.api.patch(`/school/access/tasks/${taskId}`, data)).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async getMySchoolDelegations(): Promise<ApiResponse> {
+    try { return (await this.api.get('/school/access/tasks/mine')).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async updateMySchoolDelegationStatus(taskId: string, status: 'in_progress' | 'completed'): Promise<ApiResponse> {
+    try { return (await this.api.patch(`/school/access/tasks/${taskId}/status`, { status })).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async scheduleSchoolStaffTermination(staffId: string): Promise<ApiResponse> {
+    try { return (await this.api.post(`/school/access/staff/${staffId}/termination`)).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async cancelSchoolStaffTermination(staffId: string): Promise<ApiResponse> {
+    try { return (await this.api.delete(`/school/access/staff/${staffId}/termination`)).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async confirmSchoolStaffDeletion(staffId: string): Promise<ApiResponse> {
+    try { return (await this.api.delete(`/school/access/admin/staff/${staffId}`)).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async getPendingSchoolStaffTerminations(): Promise<ApiResponse> {
+    try { return (await this.api.get('/school/access/admin/staff-terminations')).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async getSchoolBulletinConfiguration(): Promise<ApiResponse> {
+    try { return (await this.api.get('/school/bulletins/config')).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async updateSchoolBulletinConfiguration(data: any): Promise<ApiResponse> {
+    try { return (await this.api.put('/school/bulletins/config', data)).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async getBulletinEligibleStudents(params?: Record<string, string>): Promise<ApiResponse> {
+    try { return (await this.api.get('/school/bulletins/eligible-students', { params })).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async generateSchoolBulletin(data: any): Promise<ApiResponse> {
+    try { return (await this.api.post('/school/bulletins/generate', data)).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async publishSchoolBulletin(bulletinId: string): Promise<ApiResponse> {
+    try { return (await this.api.put(`/school/bulletins/${bulletinId}/publish`)).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async getMySchoolBulletins(): Promise<ApiResponse> {
+    try { return (await this.api.get('/school/bulletins/mine')).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async issueSchoolCertificate(data: any): Promise<ApiResponse> {
+    try { return (await this.api.post('/school/certificates', data)).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async getSchoolCertificates(): Promise<ApiResponse> {
+    try { return (await this.api.get('/school/certificates')).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async getMySchoolCertificates(): Promise<ApiResponse> {
+    try { return (await this.api.get('/school/certificates/mine')).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async getPublishedCanteenMeals(): Promise<ApiResponse> {
+    try { return (await this.api.get('/school/canteen/meals')).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async createCanteenOrder(items: Array<{ menuItemId: string; quantity: number }>): Promise<ApiResponse> {
+    try { return (await this.api.post('/school/canteen/orders', { items })).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async getMyCanteenOrders(): Promise<ApiResponse> {
+    try { return (await this.api.get('/school/canteen/orders/mine')).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async submitCanteenPayment(orderId: string, data: { amount: number; transactionReference: string }): Promise<ApiResponse> {
+    try { return (await this.api.post(`/school/canteen/orders/${orderId}/payments`, data)).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async getAvailableSchoolTransport(): Promise<ApiResponse> {
+    try { return (await this.api.get('/school/transport/available')).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async createSchoolTransportRequest(serviceId: string): Promise<ApiResponse> {
+    try { return (await this.api.post('/school/transport/requests', { serviceId })).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async getMySchoolTransportRequests(): Promise<ApiResponse> {
+    try { return (await this.api.get('/school/transport/requests/mine')).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async submitSchoolTransportPayment(requestId: string, data: { amount: number; transactionReference: string }): Promise<ApiResponse> {
+    try { return (await this.api.post(`/school/transport/requests/${requestId}/payments`, data)).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async getMySchoolPaymentDeclarations(): Promise<ApiResponse> {
+    try { return (await this.api.get('/school/canteen/payments/mine')).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async getCanteenMenuItems(): Promise<ApiResponse> {
+    try { return (await this.api.get('/school/canteen/menu')).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async createCanteenMenuItem(data: any): Promise<ApiResponse> {
+    try { return (await this.api.post('/school/canteen/menu', data)).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async updateCanteenMenuItem(menuItemId: string, data: any): Promise<ApiResponse> {
+    try { return (await this.api.put(`/school/canteen/menu/${menuItemId}`, data)).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async publishCanteenMenuItem(menuItemId: string, isPublished: boolean): Promise<ApiResponse> {
+    try { return (await this.api.put(`/school/canteen/menu/${menuItemId}/publish`, { isPublished })).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async getSchoolCanteenOrders(): Promise<ApiResponse> {
+    try { return (await this.api.get('/school/canteen/orders')).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async updateSchoolCanteenOrderStatus(orderId: string, status: string): Promise<ApiResponse> {
+    try { return (await this.api.put(`/school/canteen/orders/${orderId}/status`, { status })).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async getSchoolTransportServices(): Promise<ApiResponse> {
+    try { return (await this.api.get('/school/transport/services')).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async createSchoolTransportService(data: any): Promise<ApiResponse> {
+    try { return (await this.api.post('/school/transport/services', data)).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async updateSchoolTransportService(serviceId: string, data: any): Promise<ApiResponse> {
+    try { return (await this.api.put(`/school/transport/services/${serviceId}`, data)).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async getSchoolTransportRequests(): Promise<ApiResponse> {
+    try { return (await this.api.get('/school/transport/requests')).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async updateSchoolTransportRequestStatus(requestId: string, status: string): Promise<ApiResponse> {
+    try { return (await this.api.put(`/school/transport/requests/${requestId}/status`, { status })).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async getSchoolPaymentDeclarations(): Promise<ApiResponse> {
+    try { return (await this.api.get('/school/payments/declarations')).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async reviewSchoolPaymentDeclaration(paymentId: string, decision: 'accepted' | 'rejected', decisionNote?: string): Promise<ApiResponse> {
+    try { return (await this.api.put(`/school/payments/declarations/${paymentId}/review`, { decision, decisionNote })).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async getSchoolPreparations(): Promise<SchoolPreparationResponse> {
+    try { return (await this.api.get('/school/preparations')).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async getSchoolPreparationReviewInbox(): Promise<SchoolPreparationResponse> {
+    try { return (await this.api.get('/school/preparations/review-inbox')).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async createSchoolPreparation(data: any): Promise<SchoolPreparationResponse> {
+    try { return (await this.api.post('/school/preparations', data)).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async getSchoolPreparation(preparationId: string): Promise<SchoolPreparationResponse> {
+    try { return (await this.api.get(`/school/preparations/${preparationId}`)).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async updateSchoolPreparation(preparationId: string, data: any): Promise<SchoolPreparationResponse> {
+    try { return (await this.api.put(`/school/preparations/${preparationId}/draft`, data)).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async createSchoolPreparationRevision(preparationId: string): Promise<SchoolPreparationResponse> {
+    try { return (await this.api.post(`/school/preparations/${preparationId}/revisions`)).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async submitSchoolPreparation(preparationId: string): Promise<SchoolPreparationResponse> {
+    try { return (await this.api.post(`/school/preparations/${preparationId}/submit`)).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async reviewSchoolPreparation(preparationId: string, action: 'approve' | 'request_corrections', note: string): Promise<SchoolPreparationResponse> {
+    try { return (await this.api.put(`/school/preparations/${preparationId}/review`, { action, note })).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async getSchoolPreparationHistory(preparationId: string): Promise<SchoolPreparationResponse> {
+    try { return (await this.api.get(`/school/preparations/${preparationId}/history`)).data; }
+    catch (e: any) { return this.handleError(e); }
   }
 
   async searchSchoolDirectory(location: string): Promise<ApiResponse> {

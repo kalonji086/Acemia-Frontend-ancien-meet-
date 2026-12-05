@@ -499,14 +499,24 @@ export default function SettingsScreen({ navigation }: any) {
             )}
         </View>
         {user?.is_global_admin && (
-          <TouchableOpacity
-            style={dynamicStyles.menuItem}
-            onPress={() => navigation.navigate('AdminNotifications')}
-          >
-            <Bell size={22} color={colors.primary} />
-            <Text style={dynamicStyles.menuText}>Boîte de réception Admin</Text>
-            <ChevronRight size={20} color={colors.text.disabled} />
-          </TouchableOpacity>
+          <>
+            <TouchableOpacity
+              style={dynamicStyles.menuItem}
+              onPress={() => navigation.navigate('AdminNotifications')}
+            >
+              <Bell size={22} color={colors.primary} />
+              <Text style={dynamicStyles.menuText}>Boîte de réception Admin</Text>
+              <ChevronRight size={20} color={colors.text.disabled} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={dynamicStyles.menuItem}
+              onPress={() => navigation.navigate('SchoolAdminTerminations')}
+            >
+              <ShieldCheck size={22} color={colors.primary} />
+              <Text style={dynamicStyles.menuText}>Suppressions différées scolaires</Text>
+              <ChevronRight size={20} color={colors.text.disabled} />
+            </TouchableOpacity>
+          </>
         )}
       </View>
 

@@ -16,6 +16,16 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft, Plus, Users, Trash2, Edit, Search, Check, Copy, UserPlus, Filter } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
 import apiService from '../services/api.service';
+import PieChart from '../components/PieChart';
+import DashboardLiveBadge from '../components/DashboardLiveBadge';
+import SchoolFormSteps from '../components/SchoolFormSteps';
+import useDashboardLiveRefresh from '../hooks/useDashboardLiveRefresh';
+
+const isValidDateInput = (value: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsedDate = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === value;
+};
 
 export default function SchoolStudentsScreen({ navigation, route }: any) {
   const { colors, normalize } = useTheme();
@@ -35,6 +45,8 @@ export default function SchoolStudentsScreen({ navigation, route }: any) {
 
   // Form states
   const [showAddForm, setShowAddForm] = useState(false);
+  const [formStep, setFormStep] = useState(0);
+  const [formError, setFormError] = useState('');
   const [selectedStudent, setSelectedStudent] = useState<any>(null);
   const [fullName, setFullName] = useState('');
   const [gender, setGender] = useState('M');
@@ -42,28 +54,48 @@ export default function SchoolStudentsScreen({ navigation, route }: any) {
   const [classId, setClassId] = useState('');
 
   useEffect(() => {
-    fetchData();
+    void fetchData();
   }, []);
 
-  const fetchData = async () => {
-    setLoading(true);
+  const fetchData = async (showLoader = true) => {
+    if (showLoader) setLoading(true);
     try {
       const studRes = await apiService.getSchoolStudents();
       const clsRes = await apiService.getSchoolClasses();
       if (studRes.success) setStudents(studRes.data || []);
       if (clsRes.success) setClasses(clsRes.data || []);
       const error = studRes.error || clsRes.error;
-      if (error) Alert.alert('Inscriptions', error);
+      if (error && showLoader) Alert.alert('Inscriptions', error);
     } catch (e) {
       console.error('Unable to load school students', e);
-      Alert.alert('Inscriptions', 'Impossible de charger les données de l’école.');
+      if (showLoader) Alert.alert('Inscriptions', 'Impossible de charger les données de l’école.');
     } finally {
-      setLoading(false);
+      if (showLoader) setLoading(false);
     }
   };
 
+  useDashboardLiveRefresh(() => fetchData(false));
+
+  const studentChartData = classes.map((schoolClass) => ({
+    label: schoolClass.name,
+    value: students.filter((student) => student.class_id === schoolClass.id).length,
+    color: colors.primary,
+  }));
+  const unassignedCount = students.filter((student) => !student.class_id).length;
+  if (unassignedCount > 0) studentChartData.push({ label: 'Non assignés', value: unassignedCount, color: '#F59E0B' });
+  const hasStudentChartData = students.length > 0;
+
   const handleEnroll = async () => {
-    if (!fullName.trim()) return Alert.alert('Attention', 'Veuillez saisir le nom complet de l\'élève.');
+    if (!fullName.trim()) {
+      setFormStep(0);
+      setFormError('Saisissez le nom complet de l’élève.');
+      return;
+    }
+    if (birthDate.trim() && !isValidDateInput(birthDate.trim())) {
+      setFormStep(0);
+      setFormError('La date de naissance doit respecter le format AAAA-MM-JJ.');
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -81,8 +113,10 @@ export default function SchoolStudentsScreen({ navigation, route }: any) {
           selectedStudent ? 'Fiche élève mise à jour !' : `Inscription réussie !\nCode d'accès : ${res.data?.access_code || ''}`
         );
         resetForm();
+        setFormStep(0);
+        setFormError('');
         setShowAddForm(false);
-        fetchData();
+        await fetchData(false);
       } else {
         Alert.alert('Erreur', res.error || 'Impossible d\'inscrire l\'élève.');
       }
@@ -134,6 +168,21 @@ export default function SchoolStudentsScreen({ navigation, route }: any) {
     setGender('M');
     setBirthDate('');
     setClassId('');
+    setFormStep(0);
+    setFormError('');
+  };
+
+  const advanceStudentForm = () => {
+    if (!fullName.trim()) {
+      setFormError('Saisissez le nom complet de l’élève.');
+      return;
+    }
+    if (birthDate.trim() && !isValidDateInput(birthDate.trim())) {
+      setFormError('La date de naissance doit respecter le format AAAA-MM-JJ.');
+      return;
+    }
+    setFormError('');
+    setFormStep(1);
   };
 
   // Filtered list
@@ -145,9 +194,9 @@ export default function SchoolStudentsScreen({ navigation, route }: any) {
 
   if (loading) {
     return (
-      <View style={[styles.centered, { backgroundColor: colors.background }]}>
+      <SafeAreaView style={[styles.centered, { backgroundColor: colors.background }]}>
         <ActivityIndicator size="large" color={colors.primary} />
-      </View>
+      </SafeAreaView>
     );
   }
 
@@ -177,6 +226,9 @@ export default function SchoolStudentsScreen({ navigation, route }: any) {
           </TouchableOpacity>
         )}
       </View>
+
+      <View style={styles.liveContainer}><DashboardLiveBadge /></View>
+      <PieChart title="Élèves inscrits par classe" data={hasStudentChartData ? studentChartData : []} size={110} />
 
       {/* Barre de Recherche et Filtres */}
       <View style={{ paddingHorizontal: 20, paddingTop: 15 }}>
@@ -225,74 +277,72 @@ export default function SchoolStudentsScreen({ navigation, route }: any) {
             </TouchableOpacity>
           </View>
 
-          <Text style={[styles.label, { color: colors.text.secondary }]}>Nom complet de l'élève * :</Text>
-          <TextInput
-            style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]}
-            placeholder="Ex: MUKENDI Jean-Paul"
-            placeholderTextColor={colors.text.disabled}
-            value={fullName}
-            onChangeText={setFullName}
-          />
-
-          <Text style={[styles.label, { color: colors.text.secondary }]}>Genre :</Text>
-          <View style={styles.genderRow}>
-            <TouchableOpacity style={[styles.genderBtn, gender === 'M' && { backgroundColor: colors.primary, borderColor: colors.primary }]} onPress={() => setGender('M')}>
-              <Text style={{ color: gender === 'M' ? '#fff' : colors.text.primary, fontWeight: 'bold' }}>Masculin (M)</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={[styles.genderBtn, gender === 'F' && { backgroundColor: colors.primary, borderColor: colors.primary }]} onPress={() => setGender('F')}>
-              <Text style={{ color: gender === 'F' ? '#fff' : colors.text.primary, fontWeight: 'bold' }}>Féminin (F)</Text>
-            </TouchableOpacity>
-          </View>
-
-          <Text style={[styles.label, { color: colors.text.secondary }]}>Date de naissance (Optionnel) :</Text>
-          <TextInput
-            style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]}
-            placeholder="Ex: 2012-05-15"
-            placeholderTextColor={colors.text.disabled}
-            value={birthDate}
-            onChangeText={setBirthDate}
-          />
-
-          <Text style={[styles.label, { color: colors.text.secondary }]}>Assigner à une classe :</Text>
-          <ScrollView style={{ maxHeight: 130, marginBottom: 15, borderWidth: 1, borderColor: colors.border, borderRadius: 8 }} nestedScrollEnabled={true}>
-            <TouchableOpacity
-              style={[styles.classSelectItem, !classId && { backgroundColor: colors.primary + '20' }]}
-              onPress={() => setClassId('')}
-            >
-              <Text style={{ color: colors.text.primary, fontWeight: !classId ? 'bold' : 'normal' }}>Non assigné (Attente)</Text>
-              {!classId && <Check size={16} color={colors.primary} />}
-            </TouchableOpacity>
-            {classes.map(c => (
-              <TouchableOpacity
-                key={c.id}
-                style={[styles.classSelectItem, classId === c.id && { backgroundColor: colors.primary + '20' }]}
-                onPress={() => setClassId(c.id)}
-              >
-                <Text style={{ color: colors.text.primary, fontWeight: classId === c.id ? 'bold' : 'normal' }}>{c.name} ({c.level})</Text>
-                {classId === c.id && <Check size={16} color={colors.primary} />}
+          <SchoolFormSteps steps={['Identité', 'Classe & confirmation']} activeStep={formStep} />
+          {formStep === 0 ? (
+            <>
+              <Text style={[styles.label, { color: colors.text.secondary }]}>Nom complet de l'élève * :</Text>
+              <TextInput
+                style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]}
+                placeholder="Ex: MUKENDI Jean-Paul"
+                placeholderTextColor={colors.text.disabled}
+                value={fullName}
+                onChangeText={(value) => { setFullName(value); setFormError(''); }}
+              />
+              <Text style={[styles.label, { color: colors.text.secondary }]}>Genre :</Text>
+              <View style={styles.genderRow}>
+                <TouchableOpacity style={[styles.genderBtn, gender === 'M' && { backgroundColor: colors.primary, borderColor: colors.primary }]} onPress={() => setGender('M')}>
+                  <Text style={{ color: gender === 'M' ? '#fff' : colors.text.primary, fontWeight: 'bold' }}>Masculin (M)</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.genderBtn, gender === 'F' && { backgroundColor: colors.primary, borderColor: colors.primary }]} onPress={() => setGender('F')}>
+                  <Text style={{ color: gender === 'F' ? '#fff' : colors.text.primary, fontWeight: 'bold' }}>Féminin (F)</Text>
+                </TouchableOpacity>
+              </View>
+              <Text style={[styles.label, { color: colors.text.secondary }]}>Date de naissance (facultative) :</Text>
+              <TextInput
+                style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]}
+                placeholder="AAAA-MM-JJ"
+                placeholderTextColor={colors.text.disabled}
+                value={birthDate}
+                onChangeText={(value) => { setBirthDate(value); setFormError(''); }}
+              />
+              {!!formError && <Text style={[styles.formError, { color: colors.danger }]}>{formError}</Text>}
+              <TouchableOpacity style={[styles.submitBtn, { backgroundColor: colors.primary }]} onPress={advanceStudentForm}>
+                <Text style={styles.submitBtnText}>Continuer</Text>
               </TouchableOpacity>
-            ))}
-          </ScrollView>
-
-          <View style={{ flexDirection: 'row', gap: 10, marginTop: 5 }}>
-            <TouchableOpacity style={[styles.cancelBtn, { borderColor: colors.border }]} onPress={() => { resetForm(); setShowAddForm(false); }}>
-              <Text style={{ color: colors.text.primary, fontWeight: 'bold' }}>Annuler</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.submitBtn, { backgroundColor: colors.primary, flex: 2 }]}
-              onPress={handleEnroll}
-              disabled={submitting}
-            >
-              {submitting ? (
-                <ActivityIndicator color="#fff" size="small" />
-              ) : (
-                <Text style={styles.submitBtnText}>
-                  {selectedStudent ? 'Mettre à jour' : 'Inscrire l\'Élève'}
-                </Text>
-              )}
-            </TouchableOpacity>
-          </View>
+            </>
+          ) : (
+            <>
+              <Text style={[styles.label, { color: colors.text.secondary }]}>Assigner à une classe (facultatif) :</Text>
+              <ScrollView style={{ maxHeight: 130, marginBottom: 15, borderWidth: 1, borderColor: colors.border, borderRadius: 8 }} nestedScrollEnabled>
+                <TouchableOpacity style={[styles.classSelectItem, !classId && { backgroundColor: colors.primary + '20' }]} onPress={() => setClassId('')}>
+                  <Text style={{ color: colors.text.primary, fontWeight: !classId ? 'bold' : 'normal' }}>Non assigné (Attente)</Text>
+                  {!classId && <Check size={16} color={colors.primary} />}
+                </TouchableOpacity>
+                {classes.map((schoolClass) => (
+                  <TouchableOpacity
+                    key={schoolClass.id}
+                    style={[styles.classSelectItem, classId === schoolClass.id && { backgroundColor: colors.primary + '20' }]}
+                    onPress={() => setClassId(schoolClass.id)}
+                  >
+                    <Text style={{ color: colors.text.primary, fontWeight: classId === schoolClass.id ? 'bold' : 'normal' }}>{schoolClass.name} ({schoolClass.level})</Text>
+                    {classId === schoolClass.id && <Check size={16} color={colors.primary} />}
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+              <Text style={[styles.reviewText, { color: colors.text.secondary }]}>
+                {selectedStudent ? 'Modification de la fiche' : 'Nouvelle inscription'} : {fullName.trim()} · {gender === 'M' ? 'Masculin' : 'Féminin'} · {classes.find((schoolClass) => schoolClass.id === classId)?.name || 'Classe en attente'}
+              </Text>
+              {!!formError && <Text style={[styles.formError, { color: colors.danger }]}>{formError}</Text>}
+              <View style={styles.formActions}>
+                <TouchableOpacity style={[styles.cancelBtn, { borderColor: colors.border }]} onPress={() => setFormStep(0)}>
+                  <Text style={{ color: colors.text.primary, fontWeight: 'bold' }}>Retour</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.submitBtn, { backgroundColor: colors.primary, flex: 2 }]} onPress={handleEnroll} disabled={submitting}>
+                  {submitting ? <ActivityIndicator color="#fff" size="small" /> : <Text style={styles.submitBtnText}>{selectedStudent ? 'Mettre à jour' : 'Inscrire l’élève'}</Text>}
+                </TouchableOpacity>
+              </View>
+            </>
+          )}
         </ScrollView>
       )}
 
@@ -373,5 +423,9 @@ const styles = StyleSheet.create({
   studentName: { fontWeight: 'bold' },
   codeBadge: { flexDirection: 'row', alignItems: 'center', marginTop: 5, alignSelf: 'flex-start' },
   actionIcon: { padding: 8, marginLeft: 2 },
-  emptyContainer: { alignItems: 'center', justifyContent: 'center', padding: 40 }
+  emptyContainer: { alignItems: 'center', justifyContent: 'center', padding: 40 },
+  liveContainer: { paddingHorizontal: 20, paddingTop: 10 },
+  formError: { marginBottom: 10, fontSize: 12, fontWeight: '600' },
+  reviewText: { marginBottom: 12, lineHeight: 20, fontWeight: '600' },
+  formActions: { flexDirection: 'row', gap: 10, marginTop: 5 }
 });

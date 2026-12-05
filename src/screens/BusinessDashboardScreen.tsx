@@ -5,7 +5,6 @@ import {
   StyleSheet,
   TouchableOpacity,
   ScrollView,
-  SafeAreaView,
   StatusBar,
   ActivityIndicator,
   Image,
@@ -21,9 +20,12 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import apiService from '../services/api.service';
 import socketService from '../services/socket.service';
+import SimpleChart from '../components/SimpleChart';
+import DashboardLiveBadge from '../components/DashboardLiveBadge';
+import useDashboardLiveRefresh from '../hooks/useDashboardLiveRefresh';
 import { SOCKET_URL } from '../utils/constants';
 
 import * as ImagePicker from 'expo-image-picker';
@@ -31,7 +33,6 @@ import * as DocumentPicker from 'expo-document-picker';
 
 export default function BusinessDashboardScreen({ navigation }: any) {
   const { colors, normalize, isDark, fontSizeFactor } = useTheme();
-  const insets = useSafeAreaInsets();
   const { t } = useLanguage();
   const { width: windowWidth } = useWindowDimensions();
   const isWide = windowWidth >= 900;
@@ -75,17 +76,11 @@ export default function BusinessDashboardScreen({ navigation }: any) {
   useEffect(() => {
     fetchDashboardData(true); // Initial load with parallel fetching
 
-    socketService.on('market:new_like', () => fetchDashboardData(false));
-    socketService.on('market:new_comment', () => fetchDashboardData(false));
-    socketService.on('market:new_follower', () => fetchDashboardData(false));
     socketService.on('market:order_updated', () => fetchOrders());
     socketService.on('market:new_order', () => { fetchOrders(); fetchDashboardData(false); });
     socketService.on('market:new_request', () => { fetchRequests(); fetchDashboardData(false); });
 
     return () => {
-      socketService.off('market:new_like');
-      socketService.off('market:new_comment');
-      socketService.off('market:new_follower');
       socketService.off('market:order_updated');
       socketService.off('market:new_order');
       socketService.off('market:new_request');
@@ -148,6 +143,11 @@ export default function BusinessDashboardScreen({ navigation }: any) {
   const fetchInventoryLogs = async () => { const res = await apiService.getMarketInventoryLogs(); if (res.success) setInventoryLogs(res.data); };
   const fetchChats = async () => { const res = await apiService.getMarketChats(); if (res.success) setChats(res.data); };
   const fetchDocuments = async () => { const res = await apiService.getMarketDocuments(); if (res.success) setDocuments(res.data); };
+
+  useDashboardLiveRefresh(
+    () => fetchDashboardData(false),
+    ['market:new_like', 'market:new_comment', 'market:new_follower']
+  );
 
   const handlePickDocument = async () => {
     try {
@@ -259,6 +259,8 @@ export default function BusinessDashboardScreen({ navigation }: any) {
     }
   };
   const catColor = getCategoryColor();
+  const activityTrend = Array.isArray(stats.activityTrend) ? stats.activityTrend : [];
+  const activityLabels = activityTrend.map((point: any) => String(point.day || '').slice(5).replace('-', '/'));
 
   const handlePublish = async () => {
     if (!publishForm.title || !publishForm.content) return Alert.alert('Info', 'Remplissez le titre et le contenu');
@@ -321,6 +323,7 @@ export default function BusinessDashboardScreen({ navigation }: any) {
 
   const renderOverview = () => (
     <ScrollView style={styles.mainContent} showsVerticalScrollIndicator={true} persistentScrollbar={true}>
+      <DashboardLiveBadge />
       <View style={[styles.dashboardHero, { backgroundColor: colors.surface, borderColor: colors.border }]}>
         <View style={styles.dashboardHeader}>
           <Text style={[styles.sectionTitle, { color: colors.text.primary, marginBottom: 5 }]} numberOfLines={2}>Bonjour, {business.business_name}</Text>
@@ -332,22 +335,28 @@ export default function BusinessDashboardScreen({ navigation }: any) {
         </TouchableOpacity>
       </View>
       <View style={styles.statsGrid}>
-        <View style={[styles.statCard, { backgroundColor: colors.surface }]}>
+        <View style={[styles.statCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <View style={[styles.statIconCircle, { backgroundColor: catColor + '15' }]}><Ionicons name="wallet" size={20} color={catColor} /></View>
           <Text style={styles.statLabel}>Revenus</Text>
           <Text style={[styles.statValue, { color: catColor }]}>$ {stats.totalSales || 0}</Text>
         </View>
-        <View style={[styles.statCard, { backgroundColor: colors.surface }]}>
+        <View style={[styles.statCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <View style={[styles.statIconCircle, { backgroundColor: '#4CAF5015' }]}><Ionicons name="stats-chart" size={20} color="#4CAF50" /></View>
           <Text style={styles.statLabel}>{category === 'Boutique' ? 'Commandes' : 'Devis'}</Text>
           <Text style={[styles.statValue, { color: colors.text.primary }]}>{stats.pendingOrders || stats.pendingRequests || 0}</Text>
         </View>
       </View>
-      <TouchableOpacity style={[styles.statCard, { backgroundColor: colors.surface, width: '100%', marginTop: 10, flexDirection: 'row', alignItems: 'center' }]}>
+      <TouchableOpacity style={[styles.statCard, { backgroundColor: colors.surface, borderColor: colors.border, width: '100%', marginTop: 10, flexDirection: 'row', alignItems: 'center' }]}>
         <View style={{ flex: 1 }}><Text style={styles.statLabel}>Abonnés (Fidélité)</Text><Text style={[styles.statValue, { color: colors.text.primary }]}>{stats.followers || 0}</Text></View>
         <View style={[styles.statIconCircle, { backgroundColor: '#2196F315', width: 50, height: 50 }]}><Ionicons name="people" size={24} color="#2196F3" /></View>
       </TouchableOpacity>
-      <View style={[styles.chartPlaceholder, { backgroundColor: colors.surface, marginTop: 25 }]}><Ionicons name="trending-up" size={40} color={catColor} /><Text style={{ color: colors.text.secondary, marginTop: 10, fontWeight: 'bold' }}>Tendances de la semaine</Text></View>
+      <SimpleChart
+        title={category === 'Boutique' ? 'Commandes · 7 derniers jours' : 'Demandes · 7 derniers jours'}
+        data={activityTrend.map((point: any) => Number(point.count) || 0)}
+        labels={activityLabels}
+        color={catColor}
+        height={180}
+      />
     </ScrollView>
   );
 
@@ -374,7 +383,7 @@ export default function BusinessDashboardScreen({ navigation }: any) {
           </ScrollView>
         </View>
       </ScrollView>
-      <View style={[styles.publishFormFooter, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+      <View style={styles.publishFormFooter}>
         <TouchableOpacity style={[styles.publishBtn, { backgroundColor: catColor, marginTop: 0 }]} onPress={handlePublish} disabled={loading}>
           {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.publishBtnText}>PUBLIER MAINTENANT</Text>}
         </TouchableOpacity>
@@ -529,7 +538,7 @@ export default function BusinessDashboardScreen({ navigation }: any) {
   );
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+    <SafeAreaView edges={['top', 'left', 'right', 'bottom']} style={[styles.container, { backgroundColor: colors.background }]}>
       <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
       <View style={styles.header}>
         {!isWide && <TouchableOpacity style={styles.headerMenuButton} accessibilityLabel="Ouvrir le menu Market" onPress={() => setMenuVisible(true)}><Ionicons name="menu" size={24} color={colors.text.primary} /></TouchableOpacity>}
@@ -582,7 +591,7 @@ function createStyles(colors: any, normalize: any, factor: number, isDark: boole
   heroActionText: { color: '#fff', fontSize: 13, fontWeight: '800' },
   sectionTitle: { fontSize: normalize(18, factor), fontWeight: '800', marginBottom: normalize(16) },
   statsGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', marginBottom: normalize(16), gap: normalize(8) },
-  statCard: { width: '48%', padding: normalize(15), borderRadius: normalize(20), elevation: 1, shadowColor: '#000', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.04, shadowRadius: 8 },
+  statCard: { width: '48%', padding: normalize(15), borderRadius: normalize(20), borderWidth: StyleSheet.hairlineWidth, elevation: 1, shadowColor: '#000', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.04, shadowRadius: 8 },
   statIconCircle: { width: 36, height: 36, borderRadius: 12, justifyContent: 'center', alignItems: 'center', marginBottom: 10 },
   statLabel: { fontSize: normalize(10, factor), color: '#999', marginBottom: 5, fontWeight: 'bold' },
   statValue: { fontSize: normalize(22, factor), fontWeight: '900' },
