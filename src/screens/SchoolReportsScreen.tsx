@@ -21,11 +21,19 @@ import SimpleChart from '../components/SimpleChart';
 import DashboardLiveBadge from '../components/DashboardLiveBadge';
 import SchoolFormSteps from '../components/SchoolFormSteps';
 import useDashboardLiveRefresh from '../hooks/useDashboardLiveRefresh';
+import SchoolDatePicker from '../components/SchoolDatePicker';
 
 const initialReportStartDate = () => {
   const date = new Date();
   date.setMonth(date.getMonth() - 3);
-  return date.toISOString().split('T')[0];
+  return formatLocalDate(date);
+};
+
+const formatLocalDate = (date: Date) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 };
 
 const isValidDateInput = (value: string) => {
@@ -47,7 +55,7 @@ export default function SchoolReportsScreen({ navigation, route }: any) {
   const [stats, setStats] = useState<any>(null);
   const [reportStep, setReportStep] = useState(0);
   const [startDate, setStartDate] = useState(initialReportStartDate);
-  const [endDate, setEndDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [endDate, setEndDate] = useState(() => formatLocalDate(new Date()));
   const [reportFormError, setReportFormError] = useState('');
 
   const reportTypes = [
@@ -546,25 +554,11 @@ export default function SchoolReportsScreen({ navigation, route }: any) {
           <View style={styles.periodRow}>
             <View style={styles.periodField}>
               <Text style={[styles.periodLabel, { color: colors.text.secondary }]}>Du</Text>
-              <TextInput
-                value={startDate}
-                onChangeText={(value) => { setStartDate(value); setReportFormError(''); }}
-                style={[styles.periodInput, { color: colors.text.primary, backgroundColor: colors.background, borderColor: colors.border }]}
-                placeholder="AAAA-MM-JJ"
-                placeholderTextColor={colors.text.disabled}
-                accessibilityLabel="Date de début du rapport"
-              />
+              <SchoolDatePicker label="Date de début" value={startDate} onChange={(value) => { setStartDate(value); setReportFormError(''); }} style={{ flex: 1, minHeight: 44, marginBottom: 0 }} />
             </View>
             <View style={styles.periodField}>
               <Text style={[styles.periodLabel, { color: colors.text.secondary }]}>Au</Text>
-              <TextInput
-                value={endDate}
-                onChangeText={(value) => { setEndDate(value); setReportFormError(''); }}
-                style={[styles.periodInput, { color: colors.text.primary, backgroundColor: colors.background, borderColor: colors.border }]}
-                placeholder="AAAA-MM-JJ"
-                placeholderTextColor={colors.text.disabled}
-                accessibilityLabel="Date de fin du rapport"
-              />
+              <SchoolDatePicker label="Date de fin" value={endDate} onChange={(value) => { setEndDate(value); setReportFormError(''); }} style={{ flex: 1, minHeight: 44, marginBottom: 0 }} />
             </View>
           </View>
           {!!reportFormError && <Text style={[styles.reportFormError, { color: colors.danger }]}>{reportFormError}</Text>}

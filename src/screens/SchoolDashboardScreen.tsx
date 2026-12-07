@@ -12,7 +12,7 @@ import {
   Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ArrowLeft, ChevronRight, Users, GraduationCap, BookOpen, DollarSign, Clock, RefreshCw, Menu, X, School, Search } from 'lucide-react-native';
+import { ArrowLeft, Bell, Calendar, ChevronRight, Users, GraduationCap, BookOpen, DollarSign, Clock, RefreshCw, Menu, X, School, Search, FileText } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
 import apiService from '../services/api.service';
 import SchoolSideMenu from '../components/SchoolSideMenu';
@@ -109,6 +109,22 @@ export default function SchoolDashboardScreen({ navigation, onBack }: any) {
     </TouchableOpacity>
   );
 
+  const renderSchoolLoginButton = () => (
+    <TouchableOpacity
+      style={[styles.schoolLoginButton, { backgroundColor: colors.surface, borderColor: colors.primary }]}
+      accessibilityRole="button"
+      accessibilityLabel="Connexion enseignant ou parent"
+      onPress={() => navigation.navigate('SchoolLogin')}
+    >
+      <School size={21} color={colors.primary} />
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.schoolLoginTitle, { color: colors.primary }]}>Connexion enseignant ou parent</Text>
+        <Text style={[styles.sectionSubtitle, { color: colors.text.secondary }]}>Accéder avec le code fourni par l’école</Text>
+      </View>
+      <ChevronRight size={19} color={colors.primary} />
+    </TouchableOpacity>
+  );
+
   if (loading) {
     return (
       <View style={[styles.centered, { backgroundColor: colors.background }]}>
@@ -138,6 +154,7 @@ export default function SchoolDashboardScreen({ navigation, onBack }: any) {
           <Text style={[styles.subText, { color: colors.text.secondary, fontSize: normalize(14) }]}>
             Créez votre profil de promoteur et enregistrez votre école pour accéder à votre tableau de bord.
           </Text>
+          {renderSchoolLoginButton()}
           <TouchableOpacity
             style={[styles.actionButton, { backgroundColor: colors.primary }]}
             onPress={() => navigation.navigate('SchoolRequest')}
@@ -260,6 +277,7 @@ export default function SchoolDashboardScreen({ navigation, onBack }: any) {
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <DashboardLiveBadge />
+        {renderSchoolLoginButton()}
         <View style={[styles.welcomePanel, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <View style={{ flex: 1 }}>
             <Text style={[styles.welcomeEyebrow, { color: colors.primary }]}>ESPACE PROMOTEUR</Text>
@@ -272,7 +290,7 @@ export default function SchoolDashboardScreen({ navigation, onBack }: any) {
         </View>
         <View style={[styles.statsGrid, isWide && styles.tabletRow]}>
           {renderStatCard('Élèves', stats.totalStudents || 0, <Users />, colors.primary)}
-          {renderStatCard('Enseignants', stats.totalTeachers || 0, <GraduationCap />, '#4CAF50')}
+          {renderStatCard('Enseignants actifs', stats.totalTeachers || 0, <GraduationCap />, '#4CAF50')}
           {renderStatCard('Classes', stats.totalClasses || 0, <BookOpen />, '#2196F3')}
           {renderStatCard('Revenus', stats.monthlyRevenue || '0 $', <DollarSign />, '#FF9800')}
         </View>
@@ -298,6 +316,11 @@ export default function SchoolDashboardScreen({ navigation, onBack }: any) {
         </View>
         <View style={[styles.menuGrid, isWide && styles.tabletRow]}>
           {renderToolCard('Accès & délégations', <Users />, colors.primary, 'SchoolAccess')}
+          {renderToolCard('Communication & annonces', <Bell />, '#E91E63', 'SchoolCommunity', { section: 'announcements' })}
+          {renderToolCard('Réunions scolaires', <Calendar />, '#009688', 'SchoolCommunity', { section: 'meetings' })}
+          {renderToolCard('Groupes de classe', <Users />, '#795548', 'SchoolCommunity', { section: 'groups' })}
+          {renderToolCard('Règlement intérieur', <FileText />, '#607D8B', 'SchoolCommunity', { section: 'regulation' })}
+          {renderToolCard('Transferts', <Users />, '#F44336', 'SchoolCommunity', { section: 'transfers' })}
           {renderToolCard('Inscriptions & élèves', <Users />, '#2196F3', 'SchoolStudents')}
           {!!dashboardData?.school?.directory_school_id && (
             renderToolCard('Demandes d’admission', <GraduationCap />, '#009688', 'SchoolAdmissions', { mode: 'inbox' })
@@ -317,6 +340,7 @@ export default function SchoolDashboardScreen({ navigation, onBack }: any) {
           {renderToolCard('Bulletins & certificats', <GraduationCap />, '#009688', 'SchoolAcademicDocuments')}
           {renderToolCard('Cahier de préparation', <BookOpen />, '#673AB7', 'SchoolPreparation')}
           {renderToolCard('Présences', <Clock />, '#00BCD4', 'SchoolAttendance')}
+          {renderToolCard('Bibliothèque', <BookOpen />, '#795548', 'SchoolLibrary')}
         </View>
 
         <View style={styles.sectionHeading}>
@@ -356,6 +380,8 @@ const styles = StyleSheet.create({
   actionButtonText: { color: '#fff', fontWeight: '800', fontSize: 15 },
   directoryButton: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 18, paddingVertical: 12, borderRadius: 14, borderWidth: 1, width: '100%', maxWidth: 360, marginTop: 10 },
   directoryButtonText: { fontWeight: '700', fontSize: 14 },
+  schoolLoginButton: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, marginBottom: 14, width: '100%', maxWidth: 520, alignSelf: 'center' },
+  schoolLoginTitle: { fontSize: 13, fontWeight: '800' },
   refreshButton: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18, paddingVertical: 12, borderRadius: 14, borderWidth: 1 },
   refreshButtonText: { fontWeight: 'bold' },
   scrollContent: { padding: 20, paddingBottom: 32, width: '100%', maxWidth: 1280, alignSelf: 'center' },

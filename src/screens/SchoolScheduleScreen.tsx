@@ -8,6 +8,7 @@ import SimpleChart from '../components/SimpleChart';
 import DashboardLiveBadge from '../components/DashboardLiveBadge';
 import SchoolFormSteps from '../components/SchoolFormSteps';
 import useDashboardLiveRefresh from '../hooks/useDashboardLiveRefresh';
+import SchoolTimePicker from '../components/SchoolTimePicker';
 
 export default function SchoolScheduleScreen({ navigation, route }: any) {
   const { colors, normalize } = useTheme();
@@ -18,6 +19,8 @@ export default function SchoolScheduleScreen({ navigation, route }: any) {
   const [loading, setLoading] = useState(true);
   const [schedules, setSchedules] = useState<any[]>([]);
   const [classes, setClasses] = useState<any[]>([]);
+  const [subjects, setSubjects] = useState<any[]>([]);
+  const [availableTeachers, setAvailableTeachers] = useState<any[]>([]);
 
   // Form states
   const [showAddForm, setShowAddForm] = useState(false);
@@ -38,12 +41,23 @@ export default function SchoolScheduleScreen({ navigation, route }: any) {
   const fetchData = async (showLoader = true) => {
     if (showLoader) setLoading(true);
     try {
-      const schRes = await apiService.getSchoolSchedules();
-      const clsRes = await apiService.getSchoolClasses();
+      const [schRes, clsRes, subjectRes, staffRes] = await Promise.all([
+        apiService.getSchoolSchedules(),
+        apiService.getSchoolClasses(),
+        apiService.getSchoolSubjects(),
+        apiService.getSchoolScheduleTeachers()
+      ]);
       if (schRes.success) setSchedules(schRes.data || []);
       else if (showLoader) Alert.alert('Horaires', schRes.error || 'Impossible de charger les horaires.');
       if (clsRes.success) setClasses(clsRes.data || []);
       else if (showLoader) Alert.alert('Classes', clsRes.error || 'Impossible de charger les classes.');
+      if (subjectRes.success) setSubjects((subjectRes.data || []).filter((item: any) => item.is_active !== false));
+      else if (showLoader) Alert.alert('Matières', subjectRes.error || 'Impossible de charger les matières.');
+      if (staffRes.success) {
+        setAvailableTeachers(staffRes.data || []);
+      } else if (showLoader) {
+        Alert.alert('Enseignants', staffRes.error || 'Impossible de charger les enseignants disponibles.');
+      }
     } catch (e) {
       console.error('Unable to load school schedules', e);
       if (showLoader) Alert.alert('Horaires', 'Impossible de charger les données de l’école.');
@@ -61,9 +75,9 @@ export default function SchoolScheduleScreen({ navigation, route }: any) {
 
   const handleAddSchedule = async () => {
     const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
-    if (!classId || !subject.trim()) {
+    if (!classId || !subject) {
       setFormStep(0);
-      setFormError('Sélectionnez une classe et saisissez la matière.');
+      setFormError('Sélectionnez une classe et une matière.');
       return;
     }
     if (!timePattern.test(startTime) || !timePattern.test(endTime) || startTime >= endTime) {
@@ -73,7 +87,7 @@ export default function SchoolScheduleScreen({ navigation, route }: any) {
     }
     setSubmitting(true);
     try {
-      const res = await apiService.addSchoolSchedule({ classId, dayOfWeek, startTime, endTime, subject: subject.trim(), teacherName: teacherName.trim() });
+      const res = await apiService.addSchoolSchedule({ classId, dayOfWeek, startTime, endTime, subject, teacherName });
       if (res.success) {
         Alert.alert('Succès', 'Cours ajouté à l\'horaire !');
         setSubject('');
@@ -97,8 +111,8 @@ export default function SchoolScheduleScreen({ navigation, route }: any) {
   };
 
   const advanceScheduleForm = () => {
-    if (!classId || !subject.trim()) {
-      setFormError('Sélectionnez une classe et saisissez la matière.');
+    if (!classId || !subject) {
+      setFormError('Sélectionnez une classe et une matière.');
       return;
     }
     setFormError('');
@@ -133,7 +147,7 @@ export default function SchoolScheduleScreen({ navigation, route }: any) {
       <SimpleChart title="Cours planifiés par jour" data={scheduleCounts} labels={scheduleDays} />
 
       {canManageSchedules && showAddForm && (
-        <ScrollView style={[styles.form, { backgroundColor: colors.surface, borderColor: colors.border }, isTablet && styles.tabletForm]}>
+        <ScrollView style={[styles.form, { backgroundColor: colors.surface, borderColor: colors.border }, isTablet && styles.tabletForm]} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.formContent}>
           <Text style={[styles.formTitle, { color: colors.text.primary, fontSize: normalize(16) }]}>Planifier un Cours</Text>
           <SchoolFormSteps steps={['Cours', 'Horaire']} activeStep={formStep} />
 
@@ -155,20 +169,44 @@ export default function SchoolScheduleScreen({ navigation, route }: any) {
                   ))}
                 </ScrollView>
               )}
-              <TextInput
-                style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]}
-                placeholder="Matière (Ex: Mathématiques)"
-                placeholderTextColor={colors.text.disabled}
-                value={subject}
-                onChangeText={(value) => { setSubject(value); setFormError(''); }}
-              />
-              <TextInput
-                style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]}
-                placeholder="Nom de l'enseignant"
-                placeholderTextColor={colors.text.disabled}
-                value={teacherName}
-                onChangeText={setTeacherName}
-              />
+              <Text style={[styles.label, { color: colors.text.secondary }]}>Matière *</Text>
+              {subjects.length ? (
+                <View style={styles.choiceList}>
+                  {subjects.map((item) => (
+                    <TouchableOpacity
+                      key={item.id}
+                      style={[styles.choiceItem, { borderColor: colors.border }, subject === item.name && { backgroundColor: `${colors.primary}15`, borderColor: colors.primary }]}
+                      onPress={() => { setSubject(item.name); setFormError(''); }}
+                    >
+                      <Text style={{ color: colors.text.primary, fontWeight: subject === item.name ? '800' : '500' }}>{item.name}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              ) : (
+                <Text style={[styles.emptySelection, { color: colors.text.secondary }]}>Aucune matière n’est enregistrée. Ajoutez-en dans le module Matières avant de planifier un cours.</Text>
+              )}
+              <Text style={[styles.label, { color: colors.text.secondary }]}>Enseignant disponible</Text>
+              {availableTeachers.length ? (
+                <View style={styles.choiceList}>
+                  <TouchableOpacity
+                    style={[styles.choiceItem, { borderColor: colors.border }, !teacherName && { backgroundColor: `${colors.primary}15`, borderColor: colors.primary }]}
+                    onPress={() => setTeacherName('')}
+                  >
+                    <Text style={{ color: colors.text.primary }}>Non assigné</Text>
+                  </TouchableOpacity>
+                  {availableTeachers.map((teacher) => (
+                    <TouchableOpacity
+                      key={teacher.id}
+                      style={[styles.choiceItem, { borderColor: colors.border }, teacherName === teacher.full_name && { backgroundColor: `${colors.primary}15`, borderColor: colors.primary }]}
+                      onPress={() => setTeacherName(teacher.full_name)}
+                    >
+                      <Text style={{ color: colors.text.primary, fontWeight: teacherName === teacher.full_name ? '800' : '500' }}>{teacher.full_name} · {teacher.role}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              ) : (
+                <Text style={[styles.emptySelection, { color: colors.text.secondary }]}>Aucun enseignant actif et approuvé n’est disponible.</Text>
+              )}
               <TouchableOpacity style={[styles.submitBtn, { backgroundColor: colors.primary }]} onPress={advanceScheduleForm}>
                 <Text style={styles.submitBtnText}>Continuer</Text>
               </TouchableOpacity>
@@ -187,22 +225,8 @@ export default function SchoolScheduleScreen({ navigation, route }: any) {
                   </TouchableOpacity>
                 ))}
               </ScrollView>
-              <TextInput
-                style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]}
-                placeholder="Heure de début (08:00)"
-                placeholderTextColor={colors.text.disabled}
-                value={startTime}
-                onChangeText={(value) => { setStartTime(value); setFormError(''); }}
-                keyboardType="numbers-and-punctuation"
-              />
-              <TextInput
-                style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]}
-                placeholder="Heure de fin (10:00)"
-                placeholderTextColor={colors.text.disabled}
-                value={endTime}
-                onChangeText={(value) => { setEndTime(value); setFormError(''); }}
-                keyboardType="numbers-and-punctuation"
-              />
+              <SchoolTimePicker label="Heure de début" value={startTime} onChange={(value) => { setStartTime(value); setFormError(''); }} />
+              <SchoolTimePicker label="Heure de fin" value={endTime} onChange={(value) => { setEndTime(value); setFormError(''); }} />
               {!!formError && <Text style={[styles.formError, { color: colors.danger }]}>{formError}</Text>}
               <View style={styles.formActions}>
                 <TouchableOpacity style={[styles.secondaryBtn, { borderColor: colors.border }]} onPress={() => { setFormStep(0); setFormError(''); }}>
@@ -244,13 +268,16 @@ const styles = StyleSheet.create({
   centered: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 20, borderBottomWidth: 0.5, borderBottomColor: '#ddd' },
   headerTitle: { fontWeight: 'bold' },
-  form: { padding: 20, borderBottomWidth: 1, marginHorizontal: 20, marginTop: 15, borderRadius: 12, borderWidth: 1, maxHeight: 350 },
+  form: { padding: 20, borderBottomWidth: 1, marginHorizontal: 20, marginTop: 15, borderRadius: 12, borderWidth: 1, maxHeight: '62%' },
+  formContent: { paddingBottom: 20 },
   tabletForm: { maxWidth: 500, alignSelf: 'center', width: '100%' },
   formTitle: { fontWeight: 'bold', marginBottom: 12 },
   label: { fontSize: 12, fontWeight: '700', marginBottom: 7 },
   selectionScroll: { marginBottom: 14 },
   selectionChip: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8, marginRight: 8 },
   emptySelection: { marginBottom: 14, lineHeight: 18 },
+  choiceList: { maxHeight: 140, marginBottom: 14, borderWidth: 1, borderColor: '#00000018', borderRadius: 9, overflow: 'hidden' },
+  choiceItem: { minHeight: 42, justifyContent: 'center', paddingHorizontal: 12, borderBottomWidth: StyleSheet.hairlineWidth },
   input: { height: 48, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, marginBottom: 12 },
   liveContainer: { paddingHorizontal: 20, paddingTop: 10 },
   formError: { marginBottom: 10, fontSize: 12, fontWeight: '600' },

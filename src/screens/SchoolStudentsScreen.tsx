@@ -20,6 +20,7 @@ import PieChart from '../components/PieChart';
 import DashboardLiveBadge from '../components/DashboardLiveBadge';
 import SchoolFormSteps from '../components/SchoolFormSteps';
 import useDashboardLiveRefresh from '../hooks/useDashboardLiveRefresh';
+import SchoolDatePicker from '../components/SchoolDatePicker';
 
 const isValidDateInput = (value: string) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -52,6 +53,9 @@ export default function SchoolStudentsScreen({ navigation, route }: any) {
   const [gender, setGender] = useState('M');
   const [birthDate, setBirthDate] = useState('');
   const [classId, setClassId] = useState('');
+  const [parentFullName, setParentFullName] = useState('');
+  const [parentPhone, setParentPhone] = useState('');
+  const [parentEmail, setParentEmail] = useState('');
 
   useEffect(() => {
     void fetchData();
@@ -96,6 +100,11 @@ export default function SchoolStudentsScreen({ navigation, route }: any) {
       setFormError('La date de naissance doit respecter le format AAAA-MM-JJ.');
       return;
     }
+    if (!selectedStudent && (!parentFullName.trim() || parentPhone.replace(/\D/g, '').length < 7)) {
+      setFormStep(0);
+      setFormError('Saisissez le nom complet et un téléphone valide du parent.');
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -104,13 +113,18 @@ export default function SchoolStudentsScreen({ navigation, route }: any) {
         fullName: fullName.trim(),
         gender,
         birthDate: birthDate.trim() || null,
-        classId: classId || null
+        classId: classId || null,
+        parentFullName: selectedStudent ? undefined : parentFullName.trim(),
+        parentPhone: selectedStudent ? undefined : parentPhone.trim(),
+        parentEmail: selectedStudent ? undefined : parentEmail.trim() || undefined
       });
 
       if (res.success) {
         Alert.alert(
-          'Succès',
-          selectedStudent ? 'Fiche élève mise à jour !' : `Inscription réussie !\nCode d'accès : ${res.data?.access_code || ''}`
+          selectedStudent ? 'Fiche mise à jour' : 'Inscription réussie',
+          selectedStudent
+            ? 'La fiche de l’élève a été mise à jour.'
+            : `Code de l’élève : ${res.data?.access_code || 'indisponible'}\nCode du parent : ${res.parent?.generated_code || 'indisponible'}${res.parent?.created === false ? '\nCompte Parent existant réutilisé.' : '\nNouveau compte Parent créé.'}`
         );
         resetForm();
         setFormStep(0);
@@ -168,6 +182,9 @@ export default function SchoolStudentsScreen({ navigation, route }: any) {
     setGender('M');
     setBirthDate('');
     setClassId('');
+    setParentFullName('');
+    setParentPhone('');
+    setParentEmail('');
     setFormStep(0);
     setFormError('');
   };
@@ -179,6 +196,10 @@ export default function SchoolStudentsScreen({ navigation, route }: any) {
     }
     if (birthDate.trim() && !isValidDateInput(birthDate.trim())) {
       setFormError('La date de naissance doit respecter le format AAAA-MM-JJ.');
+      return;
+    }
+    if (!selectedStudent && (!parentFullName.trim() || parentPhone.replace(/\D/g, '').length < 7)) {
+      setFormError('Saisissez le nom complet et un téléphone valide du parent.');
       return;
     }
     setFormError('');
@@ -267,7 +288,7 @@ export default function SchoolStudentsScreen({ navigation, route }: any) {
 
       {/* Formulaire Nouvelle Inscription / Edition */}
       {showAddForm && (
-        <ScrollView style={[styles.form, { backgroundColor: colors.surface, borderColor: colors.border }, isTablet && styles.tabletForm]}>
+        <ScrollView style={[styles.form, { backgroundColor: colors.surface, borderColor: colors.border }, isTablet && styles.tabletForm]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingBottom: 24 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 15 }}>
             <Text style={[styles.formTitle, { color: colors.text.primary, fontSize: normalize(16) }]}>
               {selectedStudent ? 'Modifier la Fiche Élève' : 'Nouvelle Inscription Élève'}
@@ -298,13 +319,39 @@ export default function SchoolStudentsScreen({ navigation, route }: any) {
                 </TouchableOpacity>
               </View>
               <Text style={[styles.label, { color: colors.text.secondary }]}>Date de naissance (facultative) :</Text>
-              <TextInput
-                style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]}
-                placeholder="AAAA-MM-JJ"
-                placeholderTextColor={colors.text.disabled}
-                value={birthDate}
-                onChangeText={(value) => { setBirthDate(value); setFormError(''); }}
-              />
+              <SchoolDatePicker label="Date de naissance (facultative)" value={birthDate} optional onChange={(value) => { setBirthDate(value); setFormError(''); }} />
+              {!selectedStudent && (
+                <>
+                  <Text style={[styles.formTitle, { color: colors.text.primary, marginTop: 16, marginBottom: 10 }]}>Identité du parent</Text>
+                  <Text style={[styles.label, { color: colors.text.secondary }]}>Nom complet du parent * :</Text>
+                  <TextInput
+                    style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]}
+                    placeholder="Nom complet"
+                    placeholderTextColor={colors.text.disabled}
+                    value={parentFullName}
+                    onChangeText={(value) => { setParentFullName(value); setFormError(''); }}
+                  />
+                  <Text style={[styles.label, { color: colors.text.secondary }]}>Téléphone du parent * :</Text>
+                  <TextInput
+                    style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]}
+                    placeholder="Ex. +243 000 000 000"
+                    placeholderTextColor={colors.text.disabled}
+                    keyboardType="phone-pad"
+                    value={parentPhone}
+                    onChangeText={(value) => { setParentPhone(value); setFormError(''); }}
+                  />
+                  <Text style={[styles.label, { color: colors.text.secondary }]}>E-mail du parent (facultatif) :</Text>
+                  <TextInput
+                    style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]}
+                    placeholder="parent@exemple.com"
+                    placeholderTextColor={colors.text.disabled}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    value={parentEmail}
+                    onChangeText={(value) => { setParentEmail(value); setFormError(''); }}
+                  />
+                </>
+              )}
               {!!formError && <Text style={[styles.formError, { color: colors.danger }]}>{formError}</Text>}
               <TouchableOpacity style={[styles.submitBtn, { backgroundColor: colors.primary }]} onPress={advanceStudentForm}>
                 <Text style={styles.submitBtnText}>Continuer</Text>
@@ -331,6 +378,7 @@ export default function SchoolStudentsScreen({ navigation, route }: any) {
               </ScrollView>
               <Text style={[styles.reviewText, { color: colors.text.secondary }]}>
                 {selectedStudent ? 'Modification de la fiche' : 'Nouvelle inscription'} : {fullName.trim()} · {gender === 'M' ? 'Masculin' : 'Féminin'} · {classes.find((schoolClass) => schoolClass.id === classId)?.name || 'Classe en attente'}
+                {!selectedStudent ? `\nParent : ${parentFullName.trim()} · ${parentPhone.trim()}` : ''}
               </Text>
               {!!formError && <Text style={[styles.formError, { color: colors.danger }]}>{formError}</Text>}
               <View style={styles.formActions}>

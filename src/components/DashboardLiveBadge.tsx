@@ -8,7 +8,7 @@ export default function DashboardLiveBadge() {
   return (
     <View style={[styles.container, { backgroundColor: colors.surface, borderColor: colors.border }]}>
       <View style={styles.dot} />
-      <Text style={[styles.label, { color: colors.text.secondary }]}>En direct · actualisé toutes les 30 s</Text>
+      <Text style={[styles.label, { color: colors.text.secondary }]}>Synchronisation automatique · toutes les 30 s</Text>
     </View>
   );
 }

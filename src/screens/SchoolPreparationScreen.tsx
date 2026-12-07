@@ -15,6 +15,7 @@ import { useTheme } from '../context/ThemeContext';
 import apiService from '../services/api.service';
 import DashboardLiveBadge from '../components/DashboardLiveBadge';
 import useDashboardLiveRefresh from '../hooks/useDashboardLiveRefresh';
+import SchoolDatePicker from '../components/SchoolDatePicker';
 
 const DAY_INDEX: Record<string, number> = {
   dimanche: 0, sunday: 0, lundi: 1, monday: 1, mardi: 2, tuesday: 2,
@@ -250,7 +251,7 @@ export default function SchoolPreparationScreen({ route, navigation }: any) {
         </View>
         <TouchableOpacity onPress={() => void loadPreparations()} accessibilityRole="button" accessibilityLabel="Actualiser"><RefreshCw size={19} color={colors.primary} /></TouchableOpacity>
       </View>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         <DashboardLiveBadge />
         <View style={[styles.infoBanner, { backgroundColor: `${colors.primary}12`, borderColor: `${colors.primary}35` }]}>
           {isReviewer ? <ShieldCheck size={19} color={colors.primary} /> : <Clock3 size={19} color={colors.primary} />}
@@ -282,7 +283,7 @@ export default function SchoolPreparationScreen({ route, navigation }: any) {
             </View>
             {!!selectedSchedule && (
               <>
-                <TextInput value={scheduledDate} onChangeText={setScheduledDate} placeholder="Date AAAA-MM-JJ" placeholderTextColor={colors.text.disabled} style={inputStyle} />
+                <SchoolDatePicker label="Date du cours" value={scheduledDate} onChange={setScheduledDate} />
                 {field('Objectifs pédagogiques *', objectives, setObjectives, 'Un objectif par ligne')}
                 {field('Matériel et ressources', materials, setMaterials, 'Un élément par ligne')}
                 {field('Étapes du cours *', lessonSteps, setLessonSteps, 'Une étape par ligne')}

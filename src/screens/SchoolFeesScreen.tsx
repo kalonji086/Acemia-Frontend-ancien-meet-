@@ -8,6 +8,7 @@ import PieChart from '../components/PieChart';
 import DashboardLiveBadge from '../components/DashboardLiveBadge';
 import SchoolFormSteps from '../components/SchoolFormSteps';
 import useDashboardLiveRefresh from '../hooks/useDashboardLiveRefresh';
+import SchoolDatePicker from '../components/SchoolDatePicker';
 
 const isValidDateInput = (value: string) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -149,7 +150,7 @@ export default function SchoolFeesScreen({ navigation }: any) {
       <PieChart title="État réel des frais scolaires ($)" data={feeChartData} size={110} />
 
       {showAddForm && (
-        <ScrollView style={[styles.form, { backgroundColor: colors.surface, borderColor: colors.border }, isTablet && styles.tabletForm]}>
+        <ScrollView style={[styles.form, { backgroundColor: colors.surface, borderColor: colors.border }, isTablet && styles.tabletForm]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingBottom: 24 }}>
           <Text style={[styles.formTitle, { color: colors.text.primary, fontSize: normalize(16) }]}>Enregistrer un Paiement / Frais</Text>
           <SchoolFormSteps steps={['Élève & montant', 'Paiement & validation']} activeStep={formStep} />
 
@@ -196,13 +197,7 @@ export default function SchoolFeesScreen({ navigation }: any) {
                 value={amountPaid}
                 onChangeText={(value) => { setAmountPaid(value); setFormError(''); }}
               />
-              <TextInput
-                style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]}
-                placeholder="Date limite (AAAA-MM-JJ, facultative)"
-                placeholderTextColor={colors.text.disabled}
-                value={dueDate}
-                onChangeText={(value) => { setDueDate(value); setFormError(''); }}
-              />
+              <SchoolDatePicker label="Date limite (facultative)" value={dueDate} optional onChange={(value) => { setDueDate(value); setFormError(''); }} />
               {!!formError && <Text style={[styles.formError, { color: colors.danger }]}>{formError}</Text>}
               <View style={styles.formActions}>
                 <TouchableOpacity style={[styles.secondaryBtn, { borderColor: colors.border }]} onPress={() => { setFormStep(0); setFormError(''); }}>

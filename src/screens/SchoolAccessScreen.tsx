@@ -16,6 +16,8 @@ import { useTheme } from '../context/ThemeContext';
 import apiService from '../services/api.service';
 import DashboardLiveBadge from '../components/DashboardLiveBadge';
 import useDashboardLiveRefresh from '../hooks/useDashboardLiveRefresh';
+import SchoolDatePicker from '../components/SchoolDatePicker';
+import SchoolSelectPicker from '../components/SchoolSelectPicker';
 
 const ROLE_LABELS: Record<string, string> = {
   directeur: 'Direction',
@@ -43,7 +45,11 @@ const MODULE_LABELS: Record<string, string> = {
   transport: 'Transport scolaire',
   payments: 'Vérification des paiements',
   preparations: 'Cahier de préparation',
-  'access-tasks': 'Tâches déléguées'
+  'access-tasks': 'Tâches déléguées',
+  announcements: 'Annonces & communication',
+  meetings: 'Réunions scolaires',
+  'school-groups': 'Groupes de classe',
+  transfers: 'Transferts d’élèves et personnel'
 };
 
 export default function SchoolAccessScreen({ navigation }: any) {
@@ -52,6 +58,8 @@ export default function SchoolAccessScreen({ navigation }: any) {
   const [loading, setLoading] = useState(true);
   const [savingStaffId, setSavingStaffId] = useState<string | null>(null);
   const [moduleDrafts, setModuleDrafts] = useState<Record<string, string[]>>({});
+  const [libraryRequests, setLibraryRequests] = useState<any[]>([]);
+  const [reviewingLibraryRequestId, setReviewingLibraryRequestId] = useState<string | null>(null);
   const [taskTitle, setTaskTitle] = useState('');
   const [taskDescription, setTaskDescription] = useState('');
   const [dueAt, setDueAt] = useState('');
@@ -68,6 +76,12 @@ export default function SchoolAccessScreen({ navigation }: any) {
       }
       setOverview(response.data);
       setModuleDrafts({});
+      const libraryResponse = await apiService.getSchoolLibraryAccessRequests();
+      if (libraryResponse.success) {
+        setLibraryRequests(libraryResponse.data || []);
+      } else {
+        console.warn('Unable to load school library access requests', libraryResponse.error);
+      }
     } finally {
       if (showLoading) setLoading(false);
     }
@@ -86,8 +100,27 @@ export default function SchoolAccessScreen({ navigation }: any) {
     () => Object.values(staffGroups).flat() as any[],
     [staffGroups]
   );
+  const activeStaff = useMemo(
+    () => allStaff.filter((staff) =>
+      staff.is_active !== false
+      && ['approuve', 'approuvé'].includes(String(staff.status || '').toLowerCase())
+    ),
+    [allStaff]
+  );
+  const staffOptions = useMemo(
+    () => activeStaff.map((staff) => ({
+      label: `${staff.full_name} · ${ROLE_LABELS[staff.role] || staff.role}`,
+      value: staff.id
+    })),
+    [activeStaff]
+  );
   const moduleAllowlist: string[] = overview?.moduleAllowlist || [];
-  const selectedStaff = allStaff.find((staff) => staff.id === selectedStaffId);
+
+  useEffect(() => {
+    if (selectedStaffId && !activeStaff.some((staff) => staff.id === selectedStaffId)) {
+      setSelectedStaffId('');
+    }
+  }, [activeStaff, selectedStaffId]);
 
   const toggleModule = (staffId: string, moduleName: string, currentModules: string[]) => {
     const modules = moduleDrafts[staffId] || currentModules;
@@ -122,7 +155,7 @@ export default function SchoolAccessScreen({ navigation }: any) {
   };
 
   const createDelegation = async () => {
-    if (!selectedStaffId || !taskTitle.trim()) {
+    if (!activeStaff.some((staff) => staff.id === selectedStaffId) || !taskTitle.trim()) {
       Alert.alert('Délégation', 'Choisissez un membre actif et saisissez un titre.');
       return;
     }
@@ -154,6 +187,20 @@ export default function SchoolAccessScreen({ navigation }: any) {
       return;
     }
     await loadOverview(false);
+  };
+
+  const reviewLibraryRequest = async (request: any, decision: 'approved' | 'rejected') => {
+    setReviewingLibraryRequestId(request.id);
+    try {
+      const response = await apiService.reviewSchoolLibraryAccessRequest(request.id, decision);
+      if (!response.success) {
+        Alert.alert('Bibliothèque', response.error || 'Impossible de traiter cette demande.');
+        return;
+      }
+      await loadOverview(false);
+    } finally {
+      setReviewingLibraryRequestId(null);
+    }
   };
 
   const terminateStaff = (staff: any) => {
@@ -213,7 +260,7 @@ export default function SchoolAccessScreen({ navigation }: any) {
           <RefreshCw size={19} color={colors.primary} />
         </TouchableOpacity>
       </View>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         <DashboardLiveBadge />
         <View style={[styles.infoBanner, { backgroundColor: `${colors.primary}12`, borderColor: `${colors.primary}35` }]}>
           <Shield size={20} color={colors.primary} />
@@ -296,23 +343,58 @@ export default function SchoolAccessScreen({ navigation }: any) {
           </View>
         ))}
 
+        {sectionTitle('Demandes d’accès à la Bibliothèque', 'Approuvez les demandes des élèves et du personnel scolaire.')}
+        {libraryRequests.length === 0 ? (
+          <View style={[styles.taskCard, cardStyle]}>
+            <Text style={[styles.subtitle, { color: colors.text.secondary }]}>Aucune demande d’accès pour le moment.</Text>
+          </View>
+        ) : libraryRequests.map((request: any) => (
+          <View key={request.id} style={[styles.taskCard, cardStyle]}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.staffName, { color: colors.text.primary }]}>{request.full_name || 'Compte scolaire'}</Text>
+              <Text style={[styles.subtitle, { color: colors.text.secondary }]}>
+                {request.principal_type === 'student' ? 'Élève' : (ROLE_LABELS[request.principal_role] || request.principal_role)}
+                {request.class_name ? ` · ${request.class_name}` : ''}
+              </Text>
+              <Text style={[styles.statusText, { color: request.status === 'approved' ? colors.success : request.status === 'rejected' ? colors.danger : colors.primary }]}>
+                {request.status === 'approved' ? 'Accès attribué' : request.status === 'rejected' ? 'Demande refusée' : 'En attente'}
+              </Text>
+            </View>
+            {request.status === 'pending' && (
+              <View style={{ gap: 7 }}>
+                <TouchableOpacity
+                  onPress={() => void reviewLibraryRequest(request, 'approved')}
+                  disabled={reviewingLibraryRequestId === request.id}
+                  style={[styles.smallButton, { borderColor: colors.success }]}
+                >
+                  <Text style={{ color: colors.success, fontWeight: '700' }}>
+                    {reviewingLibraryRequestId === request.id ? '...' : 'Attribuer'}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => void reviewLibraryRequest(request, 'rejected')}
+                  disabled={reviewingLibraryRequestId === request.id}
+                  style={[styles.smallButton, { borderColor: colors.danger }]}
+                >
+                  <Text style={{ color: colors.danger, fontWeight: '700' }}>Refuser</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+        ))}
+
         {sectionTitle('Déléguer une tâche', 'Les collaborateurs peuvent suivre et mettre à jour leur avancement.')}
         <View style={[styles.formCard, cardStyle]}>
-          <Text style={[styles.label, { color: colors.text.primary }]}>Attribuer à</Text>
-          <View style={styles.moduleGrid}>
-            {allStaff.filter((staff) => staff.is_active !== false && ['approuve', 'approuvé'].includes(String(staff.status || '').toLowerCase())).map((staff) => (
-              <TouchableOpacity
-                key={staff.id}
-                onPress={() => setSelectedStaffId(staff.id)}
-                style={[styles.choiceChip, { borderColor: selectedStaffId === staff.id ? colors.primary : colors.border, backgroundColor: selectedStaffId === staff.id ? `${colors.primary}12` : colors.background }]}
-              >
-                <Text style={{ color: colors.text.primary }}>{staff.full_name} · {ROLE_LABELS[staff.role] || staff.role}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
+          <SchoolSelectPicker
+            label="Attribuer à"
+            value={selectedStaffId}
+            options={staffOptions}
+            onChange={setSelectedStaffId}
+            placeholder={activeStaff.length ? 'Choisir un membre actif' : 'Aucun membre actif disponible'}
+          />
           <TextInput value={taskTitle} onChangeText={setTaskTitle} placeholder="Titre de la tâche" placeholderTextColor={colors.text.disabled} style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]} />
           <TextInput value={taskDescription} onChangeText={setTaskDescription} placeholder="Consignes (facultatif)" placeholderTextColor={colors.text.disabled} multiline style={[styles.input, styles.multiline, { color: colors.text.primary, borderColor: colors.border }]} />
-          <TextInput value={dueAt} onChangeText={setDueAt} placeholder="Date limite AAAA-MM-JJ (facultative)" placeholderTextColor={colors.text.disabled} style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]} />
+          <SchoolDatePicker label="Date limite (facultative)" value={dueAt} optional onChange={setDueAt} />
           <TouchableOpacity onPress={() => void createDelegation()} style={[styles.primaryButton, { backgroundColor: colors.primary }]}>
             <Text style={styles.primaryButtonText}>Déléguer la tâche</Text>
           </TouchableOpacity>

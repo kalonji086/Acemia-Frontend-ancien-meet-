@@ -15,6 +15,8 @@ import { useTheme } from '../context/ThemeContext';
 import apiService from '../services/api.service';
 import DashboardLiveBadge from '../components/DashboardLiveBadge';
 import useDashboardLiveRefresh from '../hooks/useDashboardLiveRefresh';
+import SchoolDatePicker from '../components/SchoolDatePicker';
+import SchoolTimePicker from '../components/SchoolTimePicker';
 
 type ServiceTab = 'canteen' | 'transport';
 type PaymentDraft = { amount: string; transactionReference: string };
@@ -22,6 +24,7 @@ type PaymentDraft = { amount: string; transactionReference: string };
 export default function SchoolServicesScreen({ route, navigation }: any) {
   const { colors, normalize } = useTheme();
   const isParent = route.params?.audience === 'parent';
+  const parentStudentId = route.params?.studentId;
   const activeRole = route.params?.schoolRole || 'promoter';
   const initialTab: ServiceTab = route.name === 'SchoolTransport' ? 'transport' : 'canteen';
   const [activeTab, setActiveTab] = useState<ServiceTab>(initialTab);
@@ -47,10 +50,10 @@ export default function SchoolServicesScreen({ route, navigation }: any) {
       if (isParent) {
         const [menuResponse, orderResponse, transportResponse, requestResponse, paymentResponse] = await Promise.all([
           apiService.getPublishedCanteenMeals(),
-          apiService.getMyCanteenOrders(),
+          apiService.getMyCanteenOrders(parentStudentId),
           apiService.getAvailableSchoolTransport(),
-          apiService.getMySchoolTransportRequests(),
-          apiService.getMySchoolPaymentDeclarations()
+          apiService.getMySchoolTransportRequests(parentStudentId),
+          apiService.getMySchoolPaymentDeclarations(parentStudentId)
         ]);
         const failed = [menuResponse, orderResponse, transportResponse, requestResponse].find((response) => !response.success);
         if (failed) throw new Error(failed.error || 'Impossible de charger les services scolaires.');
@@ -91,7 +94,7 @@ export default function SchoolServicesScreen({ route, navigation }: any) {
     } finally {
       if (showLoading) setLoading(false);
     }
-  }, [activeTab, isParent]);
+  }, [activeTab, isParent, parentStudentId]);
 
   useEffect(() => {
     loadServices().catch((error) => {
@@ -130,7 +133,7 @@ export default function SchoolServicesScreen({ route, navigation }: any) {
     }
     setSaving(true);
     try {
-      const response = await apiService.createCanteenOrder(items);
+      const response = await apiService.createCanteenOrder(items, parentStudentId);
       if (!response.success) {
         Alert.alert('Cantine', response.error || 'Impossible de créer la commande.');
         return;
@@ -144,7 +147,7 @@ export default function SchoolServicesScreen({ route, navigation }: any) {
   };
 
   const requestTransport = async (serviceId: string) => {
-    const response = await apiService.createSchoolTransportRequest(serviceId);
+    const response = await apiService.createSchoolTransportRequest(serviceId, parentStudentId);
     if (!response.success) {
       Alert.alert('Transport', response.error || 'Impossible d’envoyer la demande.');
       return;
@@ -161,8 +164,8 @@ export default function SchoolServicesScreen({ route, navigation }: any) {
       return;
     }
     const response = type === 'order'
-      ? await apiService.submitCanteenPayment(entityId, { amount: Number(draft.amount), transactionReference: draft.transactionReference.trim() })
-      : await apiService.submitSchoolTransportPayment(entityId, { amount: Number(draft.amount), transactionReference: draft.transactionReference.trim() });
+      ? await apiService.submitCanteenPayment(entityId, { amount: Number(draft.amount), transactionReference: draft.transactionReference.trim() }, parentStudentId)
+      : await apiService.submitSchoolTransportPayment(entityId, { amount: Number(draft.amount), transactionReference: draft.transactionReference.trim() }, parentStudentId);
     if (!response.success) {
       Alert.alert('Déclaration de paiement', response.error || 'Impossible d’enregistrer la déclaration.');
       return;
@@ -326,7 +329,7 @@ export default function SchoolServicesScreen({ route, navigation }: any) {
         </View>
         <TouchableOpacity onPress={() => void loadServices()} accessibilityRole="button" accessibilityLabel="Actualiser"><RefreshCw size={19} color={colors.primary} /></TouchableOpacity>
       </View>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         <DashboardLiveBadge />
         <View style={styles.tabRow}>
           <TouchableOpacity onPress={() => setActiveTab('canteen')} style={[styles.tab, { backgroundColor: activeTab === 'canteen' ? colors.primary : colors.surface, borderColor: colors.border }]}>
@@ -396,7 +399,7 @@ export default function SchoolServicesScreen({ route, navigation }: any) {
                     {input(menuForm.currencyCode, (value) => setMenuForm((form) => ({ ...form, currencyCode: value.toUpperCase() })), 'Devise')}
                   </View>
                   <View style={styles.formRow}>
-                    {input(menuForm.availableOn, (value) => setMenuForm((form) => ({ ...form, availableOn: value })), 'Date AAAA-MM-JJ')}
+                    <SchoolDatePicker label="Date de disponibilité (facultative)" value={menuForm.availableOn} optional onChange={(value) => setMenuForm((form) => ({ ...form, availableOn: value }))} style={{ flex: 1 }} />
                     {input(menuForm.stockQuantity, (value) => setMenuForm((form) => ({ ...form, stockQuantity: value })), 'Stock (facultatif)', 'number-pad')}
                   </View>
                   <TouchableOpacity onPress={() => void saveMenuItem()} disabled={saving} style={[styles.primaryButton, { backgroundColor: colors.primary }]}><Text style={styles.primaryButtonText}>{editingMenuId ? 'Enregistrer les modifications' : 'Ajouter au menu'}</Text></TouchableOpacity>
@@ -473,7 +476,7 @@ export default function SchoolServicesScreen({ route, navigation }: any) {
                   {input(transportForm.description, (value) => setTransportForm((form) => ({ ...form, description: value })), 'Description')}
                   <View style={styles.formRow}>
                     {input(transportForm.vehicleName, (value) => setTransportForm((form) => ({ ...form, vehicleName: value })), 'Véhicule')}
-                    {input(transportForm.departureTime, (value) => setTransportForm((form) => ({ ...form, departureTime: value })), 'Heure de départ')}
+                    <SchoolTimePicker label="Heure de départ" value={transportForm.departureTime} onChange={(value) => setTransportForm((form) => ({ ...form, departureTime: value }))} style={{ flex: 1 }} />
                   </View>
                   <View style={styles.formRow}>
                     {input(transportForm.fareAmount, (value) => setTransportForm((form) => ({ ...form, fareAmount: value })), 'Tarif', 'decimal-pad')}

@@ -67,16 +67,28 @@ export default function SchoolStaffDashboard({ route, navigation }: any) {
 
   useDashboardLiveRefresh(() => loadPortal(false));
 
-  const renderModule = (label: string, icon: any, color: string, screen: string, extraParams: Record<string, unknown> = {}) => {
+  const renderModule = (
+    label: string,
+    icon: any,
+    color: string,
+    screen: string,
+    extraParams: Record<string, unknown> = {},
+    moduleOverride?: string
+  ) => {
     const assigned = portal?.moduleAssignment;
-    const moduleName = moduleForScreen[screen];
+    const moduleName = moduleOverride || moduleForScreen[screen];
     if (assigned?.customized && moduleName && !assigned.modules?.includes(moduleName)) return null;
     return (
       <TouchableOpacity
         key={label}
         style={[styles.moduleCard, { backgroundColor: colors.surface, borderColor: colors.border }, isTablet && { width: '31%' }]}
         accessibilityRole="button"
-        onPress={() => navigation.navigate(screen, { schoolRole: role, ...extraParams })}
+        onPress={() => navigation.navigate(screen, {
+          schoolRole: role,
+          modules: assigned?.modules || null,
+          modulesCustomized: Boolean(assigned?.customized),
+          ...extraParams
+        })}
       >
         <View style={[styles.moduleIcon, { backgroundColor: color + '15' }]}>
           {React.cloneElement(icon, { color, size: normalize(24) })}
@@ -99,6 +111,11 @@ export default function SchoolStaffDashboard({ route, navigation }: any) {
             {renderModule('Bulletins & certificats', <FileText />, '#009688', 'SchoolAcademicDocuments')}
             {renderModule('Cantine', <DollarSign />, '#FF9800', 'SchoolCanteen')}
             {renderModule('Transport scolaire', <Calendar />, '#2196F3', 'SchoolTransport')}
+            {renderModule('Annonces & communication', <FileText />, '#E91E63', 'SchoolCommunity', { section: 'announcements' }, 'announcements')}
+            {renderModule('Réunions', <Calendar />, '#009688', 'SchoolCommunity', { section: 'meetings' }, 'meetings')}
+            {renderModule('Groupes de classe', <Users />, '#795548', 'SchoolCommunity', { section: 'groups' }, 'school-groups')}
+            {renderModule('Transferts', <Users />, '#F44336', 'SchoolCommunity', { section: 'transfers' }, 'transfers')}
+            {renderModule('Règlement intérieur', <FileText />, '#607D8B', 'SchoolCommunity', { section: 'regulation' })}
           </>
         );
       case 'directeur':
@@ -118,6 +135,11 @@ export default function SchoolStaffDashboard({ route, navigation }: any) {
             {renderModule('Bulletins & certificats', <FileText />, '#009688', 'SchoolAcademicDocuments')}
             {renderModule('Cantine', <DollarSign />, '#FF9800', 'SchoolCanteen')}
             {renderModule('Transport scolaire', <Calendar />, '#2196F3', 'SchoolTransport')}
+            {renderModule('Annonces & communication', <FileText />, '#E91E63', 'SchoolCommunity', { section: 'announcements' }, 'announcements')}
+            {renderModule('Réunions', <Calendar />, '#009688', 'SchoolCommunity', { section: 'meetings' }, 'meetings')}
+            {renderModule('Groupes de classe', <Users />, '#795548', 'SchoolCommunity', { section: 'groups' }, 'school-groups')}
+            {renderModule('Transferts', <Users />, '#F44336', 'SchoolCommunity', { section: 'transfers' }, 'transfers')}
+            {renderModule('Règlement intérieur', <FileText />, '#607D8B', 'SchoolCommunity', { section: 'regulation' })}
           </>
         );
       case 'enseignant':
@@ -127,6 +149,8 @@ export default function SchoolStaffDashboard({ route, navigation }: any) {
             {renderModule('Élèves de mes classes', <BookOpen />, '#795548', 'SchoolStudents')}
             {renderModule('Mes Horaires', <Calendar />, '#4CAF50', 'SchoolSchedule')}
             {renderModule('Préparer mes cours', <FileText />, '#3F51B5', 'SchoolPreparation')}
+            {renderModule('Groupes de classe', <Users />, '#795548', 'SchoolCommunity', { section: 'groups' }, 'school-groups')}
+            {renderModule('Règlement intérieur', <FileText />, '#607D8B', 'SchoolCommunity', { section: 'regulation' })}
           </>
         );
       case 'professeur':
@@ -136,6 +160,8 @@ export default function SchoolStaffDashboard({ route, navigation }: any) {
             {renderModule('Saisie des Notes', <BarChart3 />, '#FF9800', 'SchoolGrades')}
             {renderModule('Mes Élèves', <Users />, '#2196F3', 'SchoolStudents')}
             {renderModule('Préparer mes cours', <FileText />, '#3F51B5', 'SchoolPreparation')}
+            {renderModule('Groupes de classe', <Users />, '#795548', 'SchoolCommunity', { section: 'groups' }, 'school-groups')}
+            {renderModule('Règlement intérieur', <FileText />, '#607D8B', 'SchoolCommunity', { section: 'regulation' })}
           </>
         );
       default:
@@ -196,6 +222,7 @@ export default function SchoolStaffDashboard({ route, navigation }: any) {
         </Text>
         <View style={styles.moduleGrid}>
           {renderRoleSpecificModules()}
+          {renderModule('Bibliothèque', <BookOpen />, '#795548', 'SchoolLibrary')}
         </View>
 
         <Text style={[styles.sectionTitle, { color: colors.text.primary, fontSize: normalize(16), marginTop: 25 }]}>Informations Rapides</Text>

@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft, KeyRound, School } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
 import apiService from '../services/api.service';
+import socketService from '../services/socket.service';
 
 export default function SchoolLoginScreen({ navigation }: any) {
   const { colors, normalize } = useTheme();
@@ -17,6 +18,7 @@ export default function SchoolLoginScreen({ navigation }: any) {
     try {
       const res = await apiService.loginSchoolByCode(code.trim().toUpperCase());
       if (res.success) {
+        if (res.schoolSessionToken) await socketService.initializeSchoolSession(res.schoolSessionToken);
         const { type, role, user } = res;
         if (type === 'student') {
           navigation.navigate('StudentDashboard', { user });

@@ -10,6 +10,8 @@ import {
   Alert,
   useWindowDimensions,
   ScrollView,
+  KeyboardAvoidingView,
+  Platform,
   Modal
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -20,6 +22,13 @@ import PieChart from '../components/PieChart';
 import DashboardLiveBadge from '../components/DashboardLiveBadge';
 import SchoolFormSteps from '../components/SchoolFormSteps';
 import useDashboardLiveRefresh from '../hooks/useDashboardLiveRefresh';
+import SchoolDatePicker from '../components/SchoolDatePicker';
+
+const localDateString = (date: Date) => {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+};
 
 export default function SchoolAttendanceScreen({ navigation, route }: any) {
   const { colors, normalize } = useTheme();
@@ -91,7 +100,7 @@ export default function SchoolAttendanceScreen({ navigation, route }: any) {
 
   const loadClassForAttendance = (classId: string, date: string) => {
     setSelectedClassId(classId);
-    const effectiveDate = date || new Date().toISOString().split('T')[0];
+    const effectiveDate = date || localDateString(new Date());
     setSelectedDate(effectiveDate);
 
     // Filtrer les élèves de la classe sélectionnée
@@ -259,7 +268,7 @@ export default function SchoolAttendanceScreen({ navigation, route }: any) {
           <TouchableOpacity
             style={[styles.addHeaderBtn, { backgroundColor: colors.primary + '15' }]}
             onPress={() => {
-              const today = new Date().toISOString().split('T')[0];
+              const today = localDateString(new Date());
               setNewDate(today);
               setSelectedDate(today);
               setSelectedClassId('');
@@ -333,13 +342,7 @@ export default function SchoolAttendanceScreen({ navigation, route }: any) {
             {/* Filtre par date */}
             <View style={[styles.filterChip, { backgroundColor: colors.surface, borderColor: colors.border }]}>
               <Calendar size={14} color={colors.text.secondary} style={{ marginRight: 6 }} />
-              <TextInput
-                style={[styles.dateInput, { color: colors.text.primary }]}
-                placeholder="Date (YYYY-MM-DD)"
-                placeholderTextColor={colors.text.disabled}
-                value={filterDate}
-                onChangeText={setFilterDate}
-              />
+              <SchoolDatePicker label="Filtrer par date" value={filterDate} optional onChange={setFilterDate} style={styles.datePickerFilter} />
               {filterDate && (
                 <TouchableOpacity onPress={() => setFilterDate('')}>
                   <Text style={{ color: colors.danger, fontSize: 12, marginLeft: 6 }}>×</Text>
@@ -469,6 +472,7 @@ export default function SchoolAttendanceScreen({ navigation, route }: any) {
       >
         <View style={styles.modalOverlay}>
           <SafeAreaView edges={['top', 'bottom']} style={styles.modalSafeArea}>
+          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalKeyboardAvoiding}>
           <View style={[styles.modalContent, { backgroundColor: colors.surface, maxWidth: isTablet ? 500 : '90%', maxHeight: '85%' }]}>
             <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
               <Text style={[styles.modalTitle, { color: colors.text.primary }]}>Enregistrer les Présences</Text>
@@ -478,22 +482,16 @@ export default function SchoolAttendanceScreen({ navigation, route }: any) {
             </View>
 
             <SchoolFormSteps steps={['Date & classe', 'Appel des élèves']} activeStep={attendanceStep} />
-            <ScrollView style={styles.modalBody} keyboardShouldPersistTaps="handled">
+            <ScrollView style={styles.modalBody} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
               {/* Sélection de la date */}
               {attendanceStep === 0 ? (
                 <>
                   <Text style={[styles.formLabel, { color: colors.text.secondary }]}>Date *</Text>
-                  <TextInput
-                    style={[styles.formInput, { color: colors.text.primary, borderColor: colors.border }]}
-                    placeholder="AAAA-MM-JJ"
-                    placeholderTextColor={colors.text.disabled}
-                    value={selectedDate || newDate}
-                    onChangeText={(value) => {
-                      setSelectedDate(value);
-                      setNewDate(value);
-                      setAttendanceFormError('');
-                    }}
-                  />
+                  <SchoolDatePicker label="Choisir la date de présence" value={selectedDate || newDate} onChange={(value) => {
+                    setSelectedDate(value);
+                    setNewDate(value);
+                    setAttendanceFormError('');
+                  }} />
                   <Text style={[styles.formLabel, { color: colors.text.secondary }]}>Classe *</Text>
                   {classes.length === 0 ? (
                     <Text style={{ color: colors.text.secondary, textAlign: 'center', marginBottom: 15 }}>
@@ -581,6 +579,7 @@ export default function SchoolAttendanceScreen({ navigation, route }: any) {
               </TouchableOpacity>
             </View>
           </View>
+          </KeyboardAvoidingView>
           </SafeAreaView>
         </View>
       </Modal>}
@@ -593,6 +592,8 @@ const styles = StyleSheet.create({
   centered: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   liveContainer: { alignItems: 'flex-end', paddingHorizontal: 20, paddingTop: 10 },
   modalSafeArea: { flex: 1, width: '100%', justifyContent: 'center', alignItems: 'center', paddingHorizontal: 10 },
+  modalKeyboardAvoiding: { width: '100%', flex: 1, justifyContent: 'center', alignItems: 'center' },
+  datePickerFilter: { width: 180, marginBottom: 0, minHeight: 38 },
   formError: { fontSize: 12, marginTop: 4, marginBottom: 8 },
   header: {
     flexDirection: 'row',

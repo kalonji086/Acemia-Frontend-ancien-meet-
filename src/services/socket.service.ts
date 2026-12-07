@@ -38,6 +38,10 @@ interface SocketReaction {
 class SocketService {
   private static instance: SocketService;
   private socket: Socket | null = null;
+  private schoolSocket: Socket | null = null;
+  private schoolSessionToken: string | null = null;
+  private schoolSocketAuthenticated = false;
+  private pendingSchoolGroups = new Set<string>();
   private isConnected = false;
   private isAuthenticated = false;
   private hasAuthenticatedBefore = false;
@@ -66,6 +70,87 @@ class SocketService {
       SocketService.instance = new SocketService();
     }
     return SocketService.instance;
+  }
+
+  async initializeSchoolSession(token?: string): Promise<void> {
+    try {
+      const sessionToken = token || await AsyncStorage.getItem('school_session_token');
+      if (!sessionToken) return;
+      if (this.schoolSocket && this.schoolSessionToken === sessionToken) {
+        if (this.schoolSocket.connected) return;
+        this.schoolSocket.connect();
+        return;
+      }
+      this.disconnectSchoolSession();
+      if (!SOCKET_URL || SOCKET_URL.includes('YOUR_SOCKET_URL') || SOCKET_URL.includes('localhost')) {
+        console.warn('School socket URL is not properly configured:', SOCKET_URL);
+        return;
+      }
+
+      const socket = io(SOCKET_URL, {
+        transports: ['websocket', 'polling'],
+        reconnection: true,
+        reconnectionAttempts: this.maxReconnectAttempts,
+        reconnectionDelay: 1000,
+        reconnectionDelayMax: 10000,
+        timeout: 30000,
+        forceNew: true,
+        multiplex: false
+      });
+      this.schoolSocket = socket;
+      this.schoolSessionToken = sessionToken;
+      socket.on('connect', () => socket.emit('authenticate_school_session', { token: sessionToken }));
+      socket.on('school:authenticated', (data) => {
+        this.schoolSocketAuthenticated = Boolean(data?.success);
+        this.pendingSchoolGroups.forEach((groupId) => socket.emit('school:join_group', { groupId }));
+        this.emitEvent('school:authenticated', data);
+      });
+      socket.on('school:authentication_error', (data) => this.emitEvent('school:authentication_error', data));
+      socket.on('school:content_updated', (data) => this.emitEvent('school:content_updated', data));
+      socket.on('school:transfer_updated', (data) => this.emitEvent('school:transfer_updated', data));
+      socket.on('school:group_message', (data) => this.emitEvent('school:group_message', data));
+      socket.on('school:group_read', (data) => this.emitEvent('school:group_read', data));
+      socket.on('school:group_reaction', (data) => this.emitEvent('school:group_reaction', data));
+      socket.on('school:group_joined', (data) => this.emitEvent('school:group_joined', data));
+      socket.on('school:typing', (data) => this.emitEvent('school:typing', data));
+      socket.on('school:error', (data) => this.emitEvent('school:error', data));
+      socket.on('disconnect', () => { this.schoolSocketAuthenticated = false; });
+      socket.on('connect_error', (error) => {
+        console.error('School socket connection error:', error);
+        this.emitEvent('school:connection_error', { error: error.message });
+      });
+    } catch (error) {
+      console.error('Unable to initialize school socket', error);
+      this.emitEvent('school:connection_error', { error: 'Impossible de connecter la session scolaire.' });
+    }
+  }
+
+  joinSchoolGroup(groupId: string): void {
+    this.pendingSchoolGroups.add(groupId);
+    if (this.schoolSocketAuthenticated) this.schoolSocket?.emit('school:join_group', { groupId });
+    else if (this.isAuthenticated) this.socket?.emit('school:join_group', { groupId });
+  }
+
+  leaveSchoolGroup(groupId: string): void {
+    this.pendingSchoolGroups.delete(groupId);
+    if (this.schoolSocketAuthenticated) this.schoolSocket?.emit('school:leave_group', { groupId });
+    else if (this.isAuthenticated) this.socket?.emit('school:leave_group', { groupId });
+  }
+
+  sendSchoolTyping(groupId: string, active: boolean): void {
+    if (this.schoolSocketAuthenticated) this.schoolSocket?.emit('school:typing', { groupId, active });
+    else if (this.isAuthenticated) this.socket?.emit('school:typing', { groupId, active });
+  }
+
+  disconnectSchoolSession(): void {
+    if (this.schoolSocket) {
+      this.schoolSocket.removeAllListeners();
+      this.schoolSocket.disconnect();
+      this.schoolSocket = null;
+    }
+    this.schoolSessionToken = null;
+    this.schoolSocketAuthenticated = false;
+    this.pendingSchoolGroups.clear();
   }
 
   // Initialize socket connection
@@ -202,6 +287,9 @@ class SocketService {
       console.log('Socket authenticated:', data);
       this.isAuthenticated = Boolean(data?.success);
       this.hasAuthenticatedBefore = this.isAuthenticated || this.hasAuthenticatedBefore;
+      if (this.isAuthenticated) {
+        this.pendingSchoolGroups.forEach((groupId) => this.socket?.emit('school:join_group', { groupId }));
+      }
       this.emitEvent('authenticated', data);
     });
 
@@ -261,6 +349,13 @@ class SocketService {
     this.socket.on('school:admission_notification', (data) => {
       this.emitEvent('school:admission_notification', data);
     });
+    this.socket.on('school:content_updated', (data) => this.emitEvent('school:content_updated', data));
+    this.socket.on('school:transfer_updated', (data) => this.emitEvent('school:transfer_updated', data));
+    this.socket.on('school:group_message', (data) => this.emitEvent('school:group_message', data));
+    this.socket.on('school:group_read', (data) => this.emitEvent('school:group_read', data));
+    this.socket.on('school:group_reaction', (data) => this.emitEvent('school:group_reaction', data));
+    this.socket.on('school:group_joined', (data) => this.emitEvent('school:group_joined', data));
+    this.socket.on('school:typing', (data) => this.emitEvent('school:typing', data));
 
     // User events
     this.socket.on('user_status_changed', (data: SocketUserStatus) => {

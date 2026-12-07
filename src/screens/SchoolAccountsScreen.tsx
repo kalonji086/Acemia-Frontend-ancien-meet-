@@ -118,7 +118,7 @@ export default function SchoolAccountsScreen({ navigation }: any) {
       <PieChart title="État des demandes de compte" data={accountChartData} size={110} />
 
       {showForm && (
-        <ScrollView style={[styles.form, { backgroundColor: colors.surface, borderColor: colors.border }, isTablet && styles.tabletForm]}>
+        <ScrollView style={[styles.form, { backgroundColor: colors.surface, borderColor: colors.border }, isTablet && styles.tabletForm]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingBottom: 24 }}>
           <Text style={[styles.formTitle, { color: colors.text.primary, fontSize: normalize(16) }]}>Demander un compte Personnel</Text>
           <SchoolFormSteps steps={['Identité & contact', 'Rôle & confirmation']} activeStep={formStep} />
           {formStep === 0 ? (

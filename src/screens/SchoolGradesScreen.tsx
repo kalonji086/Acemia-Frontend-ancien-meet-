@@ -10,7 +10,9 @@ import {
   Alert,
   useWindowDimensions,
   ScrollView,
-  Modal
+  Modal,
+  KeyboardAvoidingView,
+  Platform
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft, Plus, BookOpen, Filter, Search, Edit, Trash2, FileText, Check, X, BarChart3, Download } from 'lucide-react-native';
@@ -20,6 +22,7 @@ import SimpleChart from '../components/SimpleChart';
 import DashboardLiveBadge from '../components/DashboardLiveBadge';
 import SchoolFormSteps from '../components/SchoolFormSteps';
 import useDashboardLiveRefresh from '../hooks/useDashboardLiveRefresh';
+import SchoolDatePicker from '../components/SchoolDatePicker';
 
 export default function SchoolGradesScreen({ navigation, route }: any) {
   const { colors, normalize } = useTheme();
@@ -508,6 +511,7 @@ export default function SchoolGradesScreen({ navigation, route }: any) {
       >
         <View style={styles.modalOverlay}>
           <SafeAreaView edges={['top', 'bottom']} style={styles.modalSafeArea}>
+          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalKeyboardAvoiding}>
           <View style={[styles.modalContent, { backgroundColor: colors.surface, maxWidth: isTablet ? 500 : '90%' }]}>
             <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
               <Text style={[styles.modalTitle, { color: colors.text.primary }]}>Nouvelle Évaluation</Text>
@@ -517,7 +521,7 @@ export default function SchoolGradesScreen({ navigation, route }: any) {
             </View>
 
             <SchoolFormSteps steps={['Évaluation', 'Classe & matière', 'Barème & date']} activeStep={evaluationStep} />
-            <ScrollView style={styles.modalBody} keyboardShouldPersistTaps="handled">
+            <ScrollView style={styles.modalBody} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
               {evaluationStep === 0 ? (
                 <>
                   <Text style={[styles.formLabel, { color: colors.text.secondary }]}>Titre de l'évaluation *</Text>
@@ -595,14 +599,8 @@ export default function SchoolGradesScreen({ navigation, route }: any) {
                     onChangeText={(value) => { setEvaluationMaxScore(value); setEvaluationError(''); }}
                     keyboardType="decimal-pad"
                   />
-                  <Text style={[styles.formLabel, { color: colors.text.secondary }]}>Date (AAAA-MM-JJ) *</Text>
-                  <TextInput
-                    style={[styles.formInput, { color: colors.text.primary, borderColor: colors.border }]}
-                    placeholder="AAAA-MM-JJ"
-                    placeholderTextColor={colors.text.disabled}
-                    value={evaluationDate}
-                    onChangeText={(value) => { setEvaluationDate(value); setEvaluationError(''); }}
-                  />
+                  <Text style={[styles.formLabel, { color: colors.text.secondary }]}>Date *</Text>
+                  <SchoolDatePicker label="Choisir la date de l’évaluation" value={evaluationDate} onChange={(value) => { setEvaluationDate(value); setEvaluationError(''); }} />
                   <Text style={[styles.formLabel, { color: colors.text.secondary }]}>Description (facultative)</Text>
                   <TextInput
                     style={[styles.formTextArea, { color: colors.text.primary, borderColor: colors.border }]}
@@ -642,6 +640,7 @@ export default function SchoolGradesScreen({ navigation, route }: any) {
               </TouchableOpacity>
             </View>
           </View>
+          </KeyboardAvoidingView>
           </SafeAreaView>
         </View>
       </Modal>
@@ -655,6 +654,7 @@ export default function SchoolGradesScreen({ navigation, route }: any) {
       >
         <View style={styles.modalOverlay}>
           <SafeAreaView edges={['top', 'bottom']} style={styles.modalSafeArea}>
+          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalKeyboardAvoiding}>
           <View style={[styles.modalContent, { backgroundColor: colors.surface, maxWidth: isTablet ? 600 : '95%', maxHeight: '85%' }]}>
             <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
               <View>
@@ -671,7 +671,7 @@ export default function SchoolGradesScreen({ navigation, route }: any) {
             </View>
 
             <SchoolFormSteps steps={['Notes', 'Commentaires & confirmation']} activeStep={gradeStep} />
-            <ScrollView style={styles.modalBody} keyboardShouldPersistTaps="handled">
+            <ScrollView style={styles.modalBody} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
               {studentsForGrades.length === 0 ? (
                 <View style={styles.emptyContainer}>
                   <Text style={{ color: colors.text.secondary, textAlign: 'center' }}>
@@ -744,6 +744,7 @@ export default function SchoolGradesScreen({ navigation, route }: any) {
               </TouchableOpacity>
             </View>
           </View>
+          </KeyboardAvoidingView>
           </SafeAreaView>
         </View>
       </Modal>
@@ -756,6 +757,7 @@ const styles = StyleSheet.create({
   centered: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   liveContainer: { alignItems: 'flex-end', paddingHorizontal: 20, paddingTop: 10 },
   modalSafeArea: { flex: 1, width: '100%', justifyContent: 'center', alignItems: 'center', paddingHorizontal: 10 },
+  modalKeyboardAvoiding: { width: '100%', flex: 1, justifyContent: 'center', alignItems: 'center' },
   formError: { fontSize: 12, marginTop: 4, marginBottom: 8 },
   header: {
     flexDirection: 'row',

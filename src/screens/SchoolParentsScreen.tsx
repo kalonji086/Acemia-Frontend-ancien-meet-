@@ -28,6 +28,7 @@ export default function SchoolParentsScreen({ navigation }: any) {
   const [showForm, setShowForm] = useState(false);
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [studentId, setStudentId] = useState('');
 
   const loadData = useCallback(async () => {
@@ -60,8 +61,8 @@ export default function SchoolParentsScreen({ navigation }: any) {
   }, [loadData]);
 
   const createParent = async () => {
-    if (!fullName.trim() || !studentId) {
-      Alert.alert('Informations requises', 'Saisissez le nom du parent et sélectionnez son enfant.');
+    if (!fullName.trim() || phone.replace(/\D/g, '').length < 7 || !studentId) {
+      Alert.alert('Informations requises', 'Saisissez le nom, un téléphone valide du parent et sélectionnez son enfant.');
       return;
     }
 
@@ -69,7 +70,8 @@ export default function SchoolParentsScreen({ navigation }: any) {
     try {
       const response = await apiService.addSchoolParent({
         fullName: fullName.trim(),
-        phone: phone.trim() || undefined,
+        phone: phone.trim(),
+        email: email.trim() || undefined,
         studentId,
       });
       if (!response.success) {
@@ -78,10 +80,14 @@ export default function SchoolParentsScreen({ navigation }: any) {
       }
       setFullName('');
       setPhone('');
+      setEmail('');
       setStudentId('');
       setShowForm(false);
       await loadData();
-      Alert.alert('Compte Parent créé', `Code d’accès : ${response.data.generated_code}`);
+      Alert.alert(
+        response.data.created === false ? 'Compte Parent réutilisé' : 'Compte Parent créé',
+        `Code d’accès Parent : ${response.data.generated_code}`
+      );
     } catch (error) {
       console.error('Unable to create school parent account', error);
       Alert.alert('Création du compte', 'Impossible de créer le compte Parent.');
@@ -147,13 +153,22 @@ export default function SchoolParentsScreen({ navigation }: any) {
           />
           <TextInput
             style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]}
-            placeholder="Téléphone (facultatif)"
+            placeholder="Téléphone du parent (requis)"
             placeholderTextColor={colors.text.disabled}
             keyboardType="phone-pad"
             value={phone}
             onChangeText={setPhone}
           />
-          <Text style={[styles.label, { color: colors.text.secondary }]}>Associer un seul élève :</Text>
+          <TextInput
+            style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]}
+            placeholder="E-mail (facultatif)"
+            placeholderTextColor={colors.text.disabled}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            value={email}
+            onChangeText={setEmail}
+          />
+          <Text style={[styles.label, { color: colors.text.secondary }]}>Rattacher un enfant à ce compte Parent :</Text>
           {students.length === 0 ? (
             <Text style={{ color: colors.text.secondary, marginBottom: 14 }}>Inscrivez d’abord un élève pour créer un accès Parent.</Text>
           ) : (
@@ -191,12 +206,15 @@ export default function SchoolParentsScreen({ navigation }: any) {
             <UserRound size={24} color={colors.primary} style={{ marginRight: 12 }} />
             <View style={styles.cardContent}>
               <Text style={[styles.parentName, { color: colors.text.primary }]}>{item.full_name}</Text>
-              <Text style={{ color: colors.text.secondary, marginTop: 3 }}>Enfant : {item.student_name} · {item.class_name || 'Classe non définie'}</Text>
+              <Text style={{ color: colors.text.secondary, marginTop: 3 }}>
+                Enfants : {(item.children || []).map((child: any) => `${child.full_name} (${child.class_name || 'classe non définie'})`).join(', ') || 'Aucun enfant actif'}
+              </Text>
               <TouchableOpacity style={styles.codeButton} onPress={() => shareCode(item)}>
                 <Copy size={14} color={colors.primary} />
                 <Text style={{ color: colors.primary, fontWeight: '700' }}> Code : {item.generated_code}</Text>
               </TouchableOpacity>
               {item.phone && <Text style={{ color: colors.text.secondary, marginTop: 4 }}>{item.phone}</Text>}
+              {item.email && <Text style={{ color: colors.text.secondary, marginTop: 3 }}>{item.email}</Text>}
             </View>
             {item.is_active ? (
               <TouchableOpacity onPress={() => deactivateParent(item)} accessibilityRole="button" accessibilityLabel={`Désactiver le code de ${item.full_name}`}>

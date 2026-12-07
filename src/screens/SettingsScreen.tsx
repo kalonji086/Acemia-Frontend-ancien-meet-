@@ -661,7 +661,7 @@ export default function SettingsScreen({ navigation }: any) {
   }
 
   return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={dynamicStyles.container}>
+    <SafeAreaView edges={['top', 'left', 'right', 'bottom']} style={dynamicStyles.container}>
       <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={colors.surface} />
       {renderMasterPane()}
       <FeedbackModal />

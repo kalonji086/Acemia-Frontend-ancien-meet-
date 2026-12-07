@@ -52,7 +52,7 @@ import SchoolClassesScreen from '../screens/SchoolClassesScreen';
 import SchoolSettingsScreen from '../screens/SchoolSettingsScreen';
 import SchoolLoginScreen from '../screens/SchoolLoginScreen';
 import SchoolStaffDashboard from '../screens/SchoolStaffDashboard';
-import StudentDashboard from '../screens/StudentDashboard';
+import StudentDashboard, { ParentDashboard } from '../screens/StudentDashboard';
 import SchoolGradesScreen from '../screens/SchoolGradesScreen';
 import SchoolAttendanceScreen from '../screens/SchoolAttendanceScreen';
 import SchoolReportsScreen from '../screens/SchoolReportsScreen';
@@ -63,6 +63,8 @@ import SchoolAccessScreen from '../screens/SchoolAccessScreen';
 import SchoolAcademicDocumentsScreen from '../screens/SchoolAcademicDocumentsScreen';
 import SchoolServicesScreen from '../screens/SchoolServicesScreen';
 import SchoolPreparationScreen from '../screens/SchoolPreparationScreen';
+import SchoolLibraryScreen from '../screens/SchoolLibraryScreen';
+import SchoolCommunityScreen from '../screens/SchoolCommunityScreen';
 import SchoolAdminTerminationsScreen from '../screens/SchoolAdminTerminationsScreen';
 import { useTheme } from '../context/ThemeContext';
 import { DefaultTheme, DarkTheme } from '@react-navigation/native';
@@ -333,6 +335,8 @@ export default function AppNavigator() {
         SchoolAdmissions: 'school/admissions',
         SchoolAccess: 'school/access',
         SchoolAcademicDocuments: 'school/documents',
+        SchoolLibrary: 'school/library',
+        SchoolCommunity: 'school/community',
         SchoolCanteen: 'school/canteen',
         SchoolTransport: 'school/transport',
         SchoolPreparation: 'school/preparations',
@@ -595,7 +599,7 @@ export default function AppNavigator() {
         />
         <Stack.Screen
           name="ParentDashboard"
-          component={StudentDashboard}
+          component={ParentDashboard}
           options={{ headerShown: false }}
         />
         <Stack.Screen
@@ -651,6 +655,16 @@ export default function AppNavigator() {
         <Stack.Screen
           name="SchoolPreparation"
           component={SchoolPreparationScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="SchoolLibrary"
+          component={SchoolLibraryScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="SchoolCommunity"
+          component={SchoolCommunityScreen}
           options={{ headerShown: false }}
         />
         <Stack.Screen

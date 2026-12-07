@@ -18,6 +18,13 @@ export interface ApiResponse<T = any> {
   frequentAbsences?: any[];
 }
 
+export interface SchoolStudentEnrollmentResponse extends ApiResponse {
+  parent?: {
+    generated_code?: string;
+    created?: boolean;
+  };
+}
+
 interface SchoolPreparationResponse extends ApiResponse {
   preparations?: any[];
   preparation?: any;
@@ -245,7 +252,9 @@ class ApiService {
 
       const token = await this.getAuthToken();
       if (token) config.headers.Authorization = `Bearer ${token}`;
-      if (config.url?.startsWith('/school/')) {
+      if (config.url?.startsWith('/school/') &&
+          config.headers['X-School-Session'] === undefined &&
+          config.headers['x-school-session'] === undefined) {
         const schoolSessionToken = await AsyncStorage.getItem('school_session_token');
         if (schoolSessionToken) config.headers['X-School-Session'] = schoolSessionToken;
       }
@@ -1074,7 +1083,7 @@ class ApiService {
     } catch (e: any) { return this.handleError(e); }
   }
 
-  async addSchoolStudent(data: any): Promise<ApiResponse> {
+  async addSchoolStudent(data: any): Promise<SchoolStudentEnrollmentResponse> {
     try {
       const res = await this.api.post('/school/students', data);
       return res.data;
@@ -1130,7 +1139,7 @@ class ApiService {
     } catch (e: any) { return this.handleError(e); }
   }
 
-  async addSchoolParent(data: { fullName: string; phone?: string; studentId: string }): Promise<ApiResponse> {
+  async addSchoolParent(data: { fullName: string; phone: string; email?: string; studentId: string }): Promise<ApiResponse> {
     try {
       const res = await this.api.post('/school/parents', data);
       return res.data;
@@ -1147,6 +1156,13 @@ class ApiService {
   async getSchoolSchedules(): Promise<ApiResponse> {
     try {
       const res = await this.api.get('/school/schedules');
+      return res.data;
+    } catch (e: any) { return this.handleError(e); }
+  }
+
+  async getSchoolScheduleTeachers(): Promise<ApiResponse> {
+    try {
+      const res = await this.api.get('/school/schedules/teachers');
       return res.data;
     } catch (e: any) { return this.handleError(e); }
   }
@@ -1278,17 +1294,228 @@ class ApiService {
     } catch (e: any) { return this.handleError(e); }
   }
 
-  async getSchoolPortalDashboard(): Promise<ApiResponse> {
+  async getSchoolPortalDashboard(studentId?: string): Promise<ApiResponse> {
     try {
       const schoolSessionToken = await AsyncStorage.getItem('school_session_token');
       if (!schoolSessionToken) {
         return { success: false, error: 'Session scolaire absente. Reconnectez-vous avec votre code.' };
       }
       const res = await this.api.get('/school/portal/dashboard', {
-        headers: { 'X-School-Session': schoolSessionToken }
+        headers: { 'X-School-Session': schoolSessionToken },
+        params: studentId ? { studentId } : undefined
       });
       return res.data;
     } catch (e: any) { return this.handleError(e); }
+  }
+
+  private async getSchoolPrincipalHeaders(useSchoolSession: boolean): Promise<Record<string, string>> {
+    if (!useSchoolSession) return { 'X-School-Session': '' };
+    const token = await AsyncStorage.getItem('school_session_token');
+    return token ? { 'X-School-Session': token } : {};
+  }
+
+  async getSchoolCommunity(useSchoolSession = true): Promise<ApiResponse> {
+    try {
+      const headers = await this.getSchoolPrincipalHeaders(useSchoolSession);
+      return (await this.api.get('/school/community', { headers })).data;
+    } catch (e: any) { return this.handleError(e); }
+  }
+
+  async getSchoolGroupMessages(groupId: string, useSchoolSession = true): Promise<ApiResponse> {
+    try {
+      const headers = await this.getSchoolPrincipalHeaders(useSchoolSession);
+      return (await this.api.get(`/school/community/groups/${encodeURIComponent(groupId)}/messages`, { headers })).data;
+    } catch (e: any) { return this.handleError(e); }
+  }
+
+  async sendSchoolGroupMessage(groupId: string, data: {
+    content?: string; attachmentUrl?: string; attachmentName?: string; attachmentType?: string; replyToId?: string
+  }, useSchoolSession = true): Promise<ApiResponse> {
+    try {
+      const headers = await this.getSchoolPrincipalHeaders(useSchoolSession);
+      return (await this.api.post(`/school/community/groups/${encodeURIComponent(groupId)}/messages`, data, { headers })).data;
+    } catch (e: any) { return this.handleError(e); }
+  }
+
+  async markSchoolGroupRead(groupId: string, useSchoolSession = true): Promise<ApiResponse> {
+    try {
+      const headers = await this.getSchoolPrincipalHeaders(useSchoolSession);
+      return (await this.api.post(`/school/community/groups/${encodeURIComponent(groupId)}/read`, {}, { headers })).data;
+    } catch (e: any) { return this.handleError(e); }
+  }
+
+  async toggleSchoolGroupReaction(groupId: string, messageId: string, emoji: string, useSchoolSession = true): Promise<ApiResponse> {
+    try {
+      const headers = await this.getSchoolPrincipalHeaders(useSchoolSession);
+      return (await this.api.post(
+        `/school/community/groups/${encodeURIComponent(groupId)}/messages/${encodeURIComponent(messageId)}/reactions`,
+        { emoji },
+        { headers }
+      )).data;
+    } catch (e: any) { return this.handleError(e); }
+  }
+
+  async uploadSchoolCommunicationFile(file: any, useSchoolSession = true): Promise<ApiResponse> {
+    try {
+      const formData = new FormData();
+      if (Platform.OS === 'web') {
+        const response = await fetch(file.uri);
+        const blob = await response.blob();
+        formData.append('file', blob, file.name || `school_upload_${Date.now()}`);
+      } else {
+        formData.append('file', {
+          uri: Platform.OS === 'android' ? file.uri : file.uri.replace('file://', ''),
+          type: file.mimeType || file.type || 'application/octet-stream',
+          name: file.fileName || file.name || `school_upload_${Date.now()}`
+        } as any);
+      }
+      const headers = await this.getSchoolPrincipalHeaders(useSchoolSession);
+      return (await this.api.post('/school/community/upload', formData, {
+        headers: { ...headers, 'Content-Type': 'multipart/form-data' }
+      })).data;
+    } catch (e: any) { return this.handleError(e); }
+  }
+
+  async createSchoolAnnouncement(data: {
+    title: string; body: string; audience: string; classId?: string
+  }, useSchoolSession = true): Promise<ApiResponse> {
+    try {
+      const headers = await this.getSchoolPrincipalHeaders(useSchoolSession);
+      return (await this.api.post('/school/community/announcements', data, { headers })).data;
+    } catch (e: any) { return this.handleError(e); }
+  }
+
+  async updateSchoolAnnouncement(id: string, data: {
+    title: string; body: string; audience: string; classId?: string
+  }, useSchoolSession = true): Promise<ApiResponse> {
+    try {
+      const headers = await this.getSchoolPrincipalHeaders(useSchoolSession);
+      return (await this.api.put(`/school/community/announcements/${encodeURIComponent(id)}`, data, { headers })).data;
+    } catch (e: any) { return this.handleError(e); }
+  }
+
+  async markSchoolAnnouncementRead(id: string, useSchoolSession = true): Promise<ApiResponse> {
+    try {
+      const headers = await this.getSchoolPrincipalHeaders(useSchoolSession);
+      return (await this.api.post(`/school/community/announcements/${encodeURIComponent(id)}/read`, {}, { headers })).data;
+    } catch (e: any) { return this.handleError(e); }
+  }
+
+  async createSchoolMeeting(data: {
+    title: string; description?: string; location?: string; audience: string;
+    classId?: string; startsAt: string; endsAt: string
+  }, useSchoolSession = true): Promise<ApiResponse> {
+    try {
+      const headers = await this.getSchoolPrincipalHeaders(useSchoolSession);
+      return (await this.api.post('/school/community/meetings', data, { headers })).data;
+    } catch (e: any) { return this.handleError(e); }
+  }
+
+  async cancelSchoolMeeting(id: string, useSchoolSession = true): Promise<ApiResponse> {
+    try {
+      const headers = await this.getSchoolPrincipalHeaders(useSchoolSession);
+      return (await this.api.delete(`/school/community/meetings/${encodeURIComponent(id)}`, { headers })).data;
+    } catch (e: any) { return this.handleError(e); }
+  }
+
+  async markSchoolRegulationRead(useSchoolSession = true): Promise<ApiResponse> {
+    try {
+      const headers = await this.getSchoolPrincipalHeaders(useSchoolSession);
+      return (await this.api.post('/school/community/regulation/read', {}, { headers })).data;
+    } catch (e: any) { return this.handleError(e); }
+  }
+
+  async saveSchoolRegulation(data: { title: string; content: string }): Promise<ApiResponse> {
+    try {
+      const headers = await this.getSchoolPrincipalHeaders(false);
+      return (await this.api.put('/school/community/regulation', data, { headers })).data;
+    } catch (e: any) { return this.handleError(e); }
+  }
+
+  async getSchoolTransferOptions(useSchoolSession = true): Promise<ApiResponse> {
+    try {
+      const headers = await this.getSchoolPrincipalHeaders(useSchoolSession);
+      return (await this.api.get('/school/transfers/options', { headers })).data;
+    } catch (e: any) { return this.handleError(e); }
+  }
+
+  async getSchoolTransferRequests(useSchoolSession = true): Promise<ApiResponse> {
+    try {
+      const headers = await this.getSchoolPrincipalHeaders(useSchoolSession);
+      return (await this.api.get('/school/transfers', { headers })).data;
+    } catch (e: any) { return this.handleError(e); }
+  }
+
+  async getSchoolTransferDestinationClasses(schoolId: string, useSchoolSession = true): Promise<ApiResponse> {
+    try {
+      const headers = await this.getSchoolPrincipalHeaders(useSchoolSession);
+      return (await this.api.get(`/school/transfers/schools/${encodeURIComponent(schoolId)}/classes`, { headers })).data;
+    } catch (e: any) { return this.handleError(e); }
+  }
+
+  async createSchoolTransfer(data: {
+    entityType: 'student' | 'staff'; entityId: string; destinationSchoolId: string;
+    targetClassId?: string; reason: string
+  }): Promise<ApiResponse> {
+    try {
+      const headers = await this.getSchoolPrincipalHeaders(true);
+      return (await this.api.post('/school/transfers', data, { headers })).data;
+    }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async reviewSchoolTransfer(id: string, decision: 'approved' | 'rejected', message?: string): Promise<ApiResponse> {
+    try {
+      const headers = await this.getSchoolPrincipalHeaders(false);
+      return (await this.api.put(`/school/transfers/${encodeURIComponent(id)}/review`, { decision, message }, { headers })).data;
+    } catch (e: any) { return this.handleError(e); }
+  }
+
+  async getMySchoolLibrary(): Promise<ApiResponse> {
+    try {
+      const schoolSessionToken = await AsyncStorage.getItem('school_session_token');
+      if (!schoolSessionToken) return { success: false, error: 'Session scolaire absente. Reconnectez-vous avec votre code.' };
+      return (await this.api.get('/school/library/mine', {
+        headers: { 'X-School-Session': schoolSessionToken }
+      })).data;
+    } catch (e: any) { return this.handleError(e); }
+  }
+
+  async requestSchoolLibraryAccess(): Promise<ApiResponse> {
+    try {
+      const schoolSessionToken = await AsyncStorage.getItem('school_session_token');
+      if (!schoolSessionToken) return { success: false, error: 'Session scolaire absente. Reconnectez-vous avec votre code.' };
+      return (await this.api.post('/school/library/access-requests', {}, {
+        headers: { 'X-School-Session': schoolSessionToken }
+      })).data;
+    } catch (e: any) { return this.handleError(e); }
+  }
+
+  async getSchoolLibraryBooks(): Promise<ApiResponse> {
+    try { return (await this.api.get('/school/library/books')).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async addSchoolLibraryBook(data: {
+    title: string; author?: string; description?: string; language?: string; resourceUrl: string; coverUrl?: string
+  }): Promise<ApiResponse> {
+    try { return (await this.api.post('/school/library/books', data)).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async deactivateSchoolLibraryBook(bookId: string): Promise<ApiResponse> {
+    try { return (await this.api.delete(`/school/library/books/${bookId}`)).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async getSchoolLibraryAccessRequests(): Promise<ApiResponse> {
+    try { return (await this.api.get('/school/library/access-requests')).data; }
+    catch (e: any) { return this.handleError(e); }
+  }
+
+  async reviewSchoolLibraryAccessRequest(requestId: string, decision: 'approved' | 'rejected'): Promise<ApiResponse> {
+    try { return (await this.api.put(`/school/library/access-requests/${requestId}`, { decision })).data; }
+    catch (e: any) { return this.handleError(e); }
   }
 
   async getSchoolAccessOverview(): Promise<ApiResponse> {
@@ -1371,8 +1598,8 @@ class ApiService {
     catch (e: any) { return this.handleError(e); }
   }
 
-  async getMySchoolBulletins(): Promise<ApiResponse> {
-    try { return (await this.api.get('/school/bulletins/mine')).data; }
+  async getMySchoolBulletins(studentId?: string): Promise<ApiResponse> {
+    try { return (await this.api.get('/school/bulletins/mine', { params: studentId ? { studentId } : undefined })).data; }
     catch (e: any) { return this.handleError(e); }
   }
 
@@ -1386,8 +1613,8 @@ class ApiService {
     catch (e: any) { return this.handleError(e); }
   }
 
-  async getMySchoolCertificates(): Promise<ApiResponse> {
-    try { return (await this.api.get('/school/certificates/mine')).data; }
+  async getMySchoolCertificates(studentId?: string): Promise<ApiResponse> {
+    try { return (await this.api.get('/school/certificates/mine', { params: studentId ? { studentId } : undefined })).data; }
     catch (e: any) { return this.handleError(e); }
   }
 
@@ -1396,18 +1623,18 @@ class ApiService {
     catch (e: any) { return this.handleError(e); }
   }
 
-  async createCanteenOrder(items: Array<{ menuItemId: string; quantity: number }>): Promise<ApiResponse> {
-    try { return (await this.api.post('/school/canteen/orders', { items })).data; }
+  async createCanteenOrder(items: Array<{ menuItemId: string; quantity: number }>, studentId?: string): Promise<ApiResponse> {
+    try { return (await this.api.post('/school/canteen/orders', { items, studentId })).data; }
     catch (e: any) { return this.handleError(e); }
   }
 
-  async getMyCanteenOrders(): Promise<ApiResponse> {
-    try { return (await this.api.get('/school/canteen/orders/mine')).data; }
+  async getMyCanteenOrders(studentId?: string): Promise<ApiResponse> {
+    try { return (await this.api.get('/school/canteen/orders/mine', { params: studentId ? { studentId } : undefined })).data; }
     catch (e: any) { return this.handleError(e); }
   }
 
-  async submitCanteenPayment(orderId: string, data: { amount: number; transactionReference: string }): Promise<ApiResponse> {
-    try { return (await this.api.post(`/school/canteen/orders/${orderId}/payments`, data)).data; }
+  async submitCanteenPayment(orderId: string, data: { amount: number; transactionReference: string }, studentId?: string): Promise<ApiResponse> {
+    try { return (await this.api.post(`/school/canteen/orders/${orderId}/payments`, { ...data, studentId })).data; }
     catch (e: any) { return this.handleError(e); }
   }
 
@@ -1416,23 +1643,23 @@ class ApiService {
     catch (e: any) { return this.handleError(e); }
   }
 
-  async createSchoolTransportRequest(serviceId: string): Promise<ApiResponse> {
-    try { return (await this.api.post('/school/transport/requests', { serviceId })).data; }
+  async createSchoolTransportRequest(serviceId: string, studentId?: string): Promise<ApiResponse> {
+    try { return (await this.api.post('/school/transport/requests', { serviceId, studentId })).data; }
     catch (e: any) { return this.handleError(e); }
   }
 
-  async getMySchoolTransportRequests(): Promise<ApiResponse> {
-    try { return (await this.api.get('/school/transport/requests/mine')).data; }
+  async getMySchoolTransportRequests(studentId?: string): Promise<ApiResponse> {
+    try { return (await this.api.get('/school/transport/requests/mine', { params: studentId ? { studentId } : undefined })).data; }
     catch (e: any) { return this.handleError(e); }
   }
 
-  async submitSchoolTransportPayment(requestId: string, data: { amount: number; transactionReference: string }): Promise<ApiResponse> {
-    try { return (await this.api.post(`/school/transport/requests/${requestId}/payments`, data)).data; }
+  async submitSchoolTransportPayment(requestId: string, data: { amount: number; transactionReference: string }, studentId?: string): Promise<ApiResponse> {
+    try { return (await this.api.post(`/school/transport/requests/${requestId}/payments`, { ...data, studentId })).data; }
     catch (e: any) { return this.handleError(e); }
   }
 
-  async getMySchoolPaymentDeclarations(): Promise<ApiResponse> {
-    try { return (await this.api.get('/school/canteen/payments/mine')).data; }
+  async getMySchoolPaymentDeclarations(studentId?: string): Promise<ApiResponse> {
+    try { return (await this.api.get('/school/canteen/payments/mine', { params: studentId ? { studentId } : undefined })).data; }
     catch (e: any) { return this.handleError(e); }
   }
 
@@ -1660,6 +1887,7 @@ class ApiService {
 
   async logoutSchoolSession(): Promise<void> {
     await AsyncStorage.removeItem('school_session_token');
+    socketService.disconnectSchoolSession();
   }
 
   async postJob(data: any): Promise<ApiResponse> {

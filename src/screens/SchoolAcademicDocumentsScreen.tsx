@@ -11,11 +11,49 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft, FileText, Printer, RefreshCw } from 'lucide-react-native';
+import { countryCodes } from 'react-native-country-codes-picker';
 import * as Print from 'expo-print';
 import { useTheme } from '../context/ThemeContext';
 import apiService from '../services/api.service';
 import DashboardLiveBadge from '../components/DashboardLiveBadge';
 import useDashboardLiveRefresh from '../hooks/useDashboardLiveRefresh';
+import SchoolDatePicker from '../components/SchoolDatePicker';
+import SchoolSelectPicker from '../components/SchoolSelectPicker';
+
+const countryOptions = countryCodes
+  .map((country) => ({
+    code: country.code,
+    name: country.name.fr || country.name.en || country.code,
+    label: `${country.flag} ${country.name.fr || country.name.en || country.code}`
+  }))
+  .sort((left, right) => left.name.localeCompare(right.name, 'fr'));
+const countryPickerOptions = countryOptions.map((country) => ({ label: country.label, value: country.code }));
+const countryCodePickerOptions = countryOptions.map((country) => ({
+  label: `${country.code} · ${country.name}`,
+  value: country.code
+}));
+
+const academicYears = () => {
+  const firstYear = new Date().getFullYear() - 3;
+  return Array.from({ length: 8 }, (_, index) => {
+    const year = firstYear + index;
+    return { label: `${year}/${year + 1}`, value: `${year}/${year + 1}` };
+  });
+};
+
+const certificateTypes = [
+  'Certificat de scolarité',
+  'Certificat d’inscription',
+  'Certificat de réussite',
+  'Attestation de présence',
+  'Certificat de transfert'
+].map((value) => ({ label: value, value }));
+
+const gradeScalePresets = [
+  { label: 'Sur 20', value: '0:20', minimum: 0, maximum: 20 },
+  { label: 'Sur 100', value: '0:100', minimum: 0, maximum: 100 },
+  { label: 'Sur 10', value: '0:10', minimum: 0, maximum: 10 }
+];
 
 const escapeHtml = (value: unknown) => String(value ?? '')
   .replace(/&/g, '&amp;')
@@ -29,6 +67,9 @@ const documentHtml = (title: string, content: any) => {
   const school = content?.school || {};
   const grades = Array.isArray(content?.grades) ? content.grades : [];
   const attendance = content?.attendance || {};
+  const configuration = content?.configuration || {};
+  const templateSubtitle = content?.template?.subtitle
+    || [configuration.programName, configuration.curriculumName].filter(Boolean).join(' · ');
   const rows = grades.map((grade: any) => `<tr><td>${escapeHtml(grade.subject)}</td><td>${escapeHtml(grade.title)}</td><td>${escapeHtml(grade.score)} / ${escapeHtml(grade.maxScore)}</td><td>${escapeHtml(grade.normalizedPercent)}%</td></tr>`).join('');
   const isBulletin = grades.length > 0 || content?.gradeSummary;
   return `<!doctype html><html><head><meta charset="utf-8"><style>
@@ -38,7 +79,8 @@ const documentHtml = (title: string, content: any) => {
     .stamp{margin-top:24px;padding-top:12px;border-top:1px solid #dfe3eb;font-size:12px}
   </style></head><body>
     <h1>${escapeHtml(title || content?.title || 'Document scolaire')}</h1>
-    <div class="muted">${escapeHtml(school.name)} · ${escapeHtml(content?.configuration?.countryName || '')} · ${escapeHtml(content?.academicYear || '')}</div>
+    <div class="muted">${escapeHtml(school.name)} · ${escapeHtml(configuration.countryName || '')} · ${escapeHtml(configuration.countryCode || '')} · ${escapeHtml(content?.academicYear || '')}</div>
+    <div class="muted">${escapeHtml(templateSubtitle)}</div>
     <div class="panel"><strong>${escapeHtml(student.fullName)}</strong><br>
       ${escapeHtml(content?.labels?.course || 'Classe')}: ${escapeHtml(student.className || '')}
       ${student.classLevel ? ` · ${escapeHtml(student.classLevel)}` : ''}
@@ -46,7 +88,7 @@ const documentHtml = (title: string, content: any) => {
     </div>
     ${isBulletin ? `<h2>Résultats</h2><table><thead><tr><th>Matière</th><th>Évaluation</th><th>Score</th><th>Pourcentage</th></tr></thead><tbody>${rows}</tbody></table>
       <div class="panel">Moyenne pondérée: ${escapeHtml(content?.gradeSummary?.averagePercent ?? '—')}% · Présences: ${escapeHtml(attendance.present ?? 0)} · Absences: ${escapeHtml(attendance.absent ?? 0)} · Retards: ${escapeHtml(attendance.late ?? 0)}</div>` : `<div class="panel"><strong>${escapeHtml(content?.certificateType || 'Certificat')}</strong><br>${escapeHtml(content?.description || '')}<br>Émis le ${escapeHtml(content?.issuedAt || '')}</div>`}
-    <div class="stamp">${escapeHtml(content?.configuration?.standardNotice || '')}<br>Référence: ${escapeHtml(content?.verification_reference || content?.verificationReference || '')}</div>
+    <div class="stamp">${escapeHtml(content?.configuration?.standardNotice || '')}<br>${escapeHtml(content?.template?.footer || '')}<br>Référence: ${escapeHtml(content?.verification_reference || content?.verificationReference || '')}</div>
   </body></html>`;
 };
 
@@ -76,9 +118,9 @@ export default function SchoolAcademicDocumentsScreen({ route, navigation }: any
   const [periodStart, setPeriodStart] = useState(yearStart());
   const [periodEnd, setPeriodEnd] = useState(yearEnd());
   const [generatedBulletin, setGeneratedBulletin] = useState<any>(null);
-  const [certificateType, setCertificateType] = useState('Inscription');
-  const [certificateTitle, setCertificateTitle] = useState('Certificat de scolarité');
+  const [certificateType, setCertificateType] = useState('Certificat de scolarité');
   const [certificateDescription, setCertificateDescription] = useState('');
+  const [issuedAt, setIssuedAt] = useState(todayIso());
   const [activeTab, setActiveTab] = useState<'bulletins' | 'certificates'>('bulletins');
 
   const loadDocuments = useCallback(async (showLoading = true) => {
@@ -86,8 +128,8 @@ export default function SchoolAcademicDocumentsScreen({ route, navigation }: any
     try {
       if (isFamily) {
         const [bulletinResponse, certificateResponse] = await Promise.all([
-          apiService.getMySchoolBulletins(),
-          apiService.getMySchoolCertificates()
+          apiService.getMySchoolBulletins(route.params?.studentId),
+          apiService.getMySchoolCertificates(route.params?.studentId)
         ]);
         if (!bulletinResponse.success) throw new Error(bulletinResponse.error || 'Impossible de charger les bulletins.');
         if (!certificateResponse.success) throw new Error(certificateResponse.error || 'Impossible de charger les certificats.');
@@ -127,29 +169,104 @@ export default function SchoolAcademicDocumentsScreen({ route, navigation }: any
     setConfiguration((current: any) => ({ ...current, [field]: value }));
   };
 
+  const selectedCountry = countryOptions.find((country) => country.code === configFields.countryCode);
+  const selectedCountryName = selectedCountry?.name || configFields.countryName || '';
+  const nationalProgram = selectedCountryName ? `Programme national (${selectedCountryName})` : '';
+  const nationalCurriculum = selectedCountryName ? `Référentiel national (${selectedCountryName})` : '';
+  const programOptions = selectedCountryName ? [
+    { label: nationalProgram, value: nationalProgram },
+    { label: 'Enseignement général', value: 'Enseignement général' },
+    { label: 'Enseignement technique et professionnel', value: 'Enseignement technique et professionnel' },
+    { label: 'Programme bilingue', value: 'Programme bilingue' },
+    { label: 'Programme international', value: 'Programme international' }
+  ] : [];
+  const curriculumOptions = selectedCountryName ? [
+    { label: nationalCurriculum, value: nationalCurriculum },
+    { label: 'Baccalauréat international (IB)', value: 'Baccalauréat international (IB)' },
+    { label: 'Cambridge International', value: 'Cambridge International' },
+    { label: 'Programme français', value: 'Programme français' },
+    { label: 'Autre référentiel international', value: 'Autre référentiel international' }
+  ] : [];
+  const years = academicYears();
+  const currentGradeScale = configFields.gradeScale || { minimum: 0, maximum: 100, label: 'Score' };
+  const currentGradeScaleValue = `${currentGradeScale.minimum}:${currentGradeScale.maximum}`;
+  const scaleOptions = gradeScalePresets.some((scale) => scale.value === currentGradeScaleValue)
+    ? gradeScalePresets
+    : [{ label: `Barème actuel (${currentGradeScale.minimum}–${currentGradeScale.maximum})`, value: currentGradeScaleValue }, ...gradeScalePresets];
+  const availableProgramOptions = configFields.programName && !programOptions.some((option) => option.value === configFields.programName)
+    ? [{ label: `${configFields.programName} · valeur enregistrée`, value: configFields.programName }, ...programOptions]
+    : programOptions;
+  const availableCurriculumOptions = configFields.curriculumName && !curriculumOptions.some((option) => option.value === configFields.curriculumName)
+    ? [{ label: `${configFields.curriculumName} · valeur enregistrée`, value: configFields.curriculumName }, ...curriculumOptions]
+    : curriculumOptions;
+  const customCountryOptions = configFields.countryCode && !selectedCountry
+    ? [{ label: `${selectedCountryName || configFields.countryCode} · ${configFields.countryCode} (enregistré)`, value: configFields.countryCode }]
+    : [];
+  const availableCountryOptions = [...customCountryOptions, ...countryPickerOptions];
+  const availableCountryCodeOptions = [
+    ...(customCountryOptions.length
+      ? [{ label: `${configFields.countryCode} · code enregistré`, value: configFields.countryCode }]
+      : []),
+    ...countryCodePickerOptions
+  ];
+  const templateTitle = selectedCountryName
+    ? `Documents scolaires · ${selectedCountryName}`
+    : 'Documents scolaires';
+  const templateSubtitle = [configFields.programName, configFields.curriculumName].filter(Boolean).join(' · ');
+  const templateFooter = configFields.academicYear ? `Année scolaire ${configFields.academicYear}` : '';
+
+  const selectCountry = (countryCode: string) => {
+    const country = countryOptions.find((item) => item.code === countryCode);
+    if (!country) {
+      setConfiguration((current: any) => ({ ...current, countryCode }));
+      return;
+    }
+    const programName = `Programme national (${country.name})`;
+    const curriculumName = `Référentiel national (${country.name})`;
+    setConfiguration((current: any) => ({
+      ...current,
+      countryCode: country.code,
+      countryName: country.name,
+      programName,
+      curriculumName
+    }));
+  };
+
+  const persistConfiguration = async () => {
+    const response = await apiService.updateSchoolBulletinConfiguration({
+      countryCode: configFields.countryCode || null,
+      countryName: selectedCountryName || null,
+      programName: configFields.programName || null,
+      curriculumName: configFields.curriculumName || null,
+      academicYear: configFields.academicYear || null,
+      gradeScale: {
+        minimum: Number(currentGradeScale.minimum),
+        maximum: Number(currentGradeScale.maximum),
+        label: currentGradeScale.label || 'Score'
+      },
+      labels: configFields.labels,
+      template: {
+        type: 'country-configurable',
+        title: templateTitle,
+        subtitle: templateSubtitle,
+        footer: templateFooter
+      }
+    });
+    if (!response.success) {
+      Alert.alert('Configuration', response.error || 'Impossible d’enregistrer le modèle.');
+      return null;
+    }
+    setConfiguration(response.data);
+    return response.data;
+  };
+
   const saveConfiguration = async () => {
     setSaving(true);
     try {
-      const response = await apiService.updateSchoolBulletinConfiguration({
-        countryCode: configFields.countryCode || null,
-        countryName: configFields.countryName || null,
-        programName: configFields.programName || null,
-        curriculumName: configFields.curriculumName || null,
-        academicYear: configFields.academicYear || null,
-        gradeScale: {
-          minimum: Number(configFields.gradeScale?.minimum ?? 0),
-          maximum: Number(configFields.gradeScale?.maximum ?? 100),
-          label: configFields.gradeScale?.label || 'Score'
-        },
-        labels: configFields.labels,
-        template: configFields.template
-      });
-      if (!response.success) {
-        Alert.alert('Configuration', response.error || 'Impossible d’enregistrer le modèle.');
-        return;
+      const saved = await persistConfiguration();
+      if (saved) {
+        Alert.alert('Configuration enregistrée', 'Le modèle a été actualisé. Les options nationales proposées sont génériques et doivent être vérifiées par l’établissement.');
       }
-      setConfiguration(response.data);
-      Alert.alert('Configuration enregistrée', 'Le modèle reste configurable et ne représente pas une norme légale nationale.');
     } finally {
       setSaving(false);
     }
@@ -162,10 +279,12 @@ export default function SchoolAcademicDocumentsScreen({ route, navigation }: any
     }
     setSaving(true);
     try {
+      const savedConfiguration = await persistConfiguration();
+      if (!savedConfiguration) return;
       const response = await apiService.generateSchoolBulletin({
         studentId: selectedStudentId,
         period: { startDate: periodStart, endDate: periodEnd },
-        academicYear: configFields.academicYear || undefined
+        academicYear: savedConfiguration.academicYear || undefined
       });
       if (!response.success) {
         Alert.alert('Bulletin', response.error || 'Impossible de générer le bulletin.');
@@ -195,18 +314,20 @@ export default function SchoolAcademicDocumentsScreen({ route, navigation }: any
   };
 
   const issueCertificate = async () => {
-    if (!selectedStudentId || !certificateType.trim() || !certificateTitle.trim()) {
-      Alert.alert('Certificat', 'Sélectionnez un élève et renseignez le type et le titre.');
+    if (!selectedStudentId || !certificateType.trim()) {
+      Alert.alert('Certificat', 'Sélectionnez un élève et un type de certificat.');
       return;
     }
     setSaving(true);
     try {
+      const savedConfiguration = await persistConfiguration();
+      if (!savedConfiguration) return;
       const response = await apiService.issueSchoolCertificate({
         studentId: selectedStudentId,
         certificateType: certificateType.trim(),
-        title: certificateTitle.trim(),
-        academicYear: configFields.academicYear || undefined,
-        issuedAt: todayIso(),
+        title: certificateType,
+        academicYear: savedConfiguration.academicYear || undefined,
+        issuedAt,
         description: certificateDescription.trim() || undefined
       });
       if (!response.success) {
@@ -292,15 +413,72 @@ export default function SchoolAcademicDocumentsScreen({ route, navigation }: any
           <>
             <View style={[styles.documentCard, cardStyle]}>
               <Text style={[styles.sectionTitle, { color: colors.text.primary }]}>Pays et programme</Text>
-              <Text style={[styles.note, { color: colors.text.secondary }]}>Les formats et règles scolaires varient selon le pays. Ces paramètres personnalisent la présentation sans prétendre certifier une conformité légale.</Text>
-              <TextInput value={configFields.countryName || ''} onChangeText={(value) => updateConfigField('countryName', value)} placeholder="Pays" placeholderTextColor={colors.text.disabled} style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]} />
-              <TextInput value={configFields.countryCode || ''} onChangeText={(value) => updateConfigField('countryCode', value)} placeholder="Code pays (ISO ou code personnalisé)" placeholderTextColor={colors.text.disabled} style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]} />
-              <TextInput value={configFields.programName || ''} onChangeText={(value) => updateConfigField('programName', value)} placeholder="Programme scolaire" placeholderTextColor={colors.text.disabled} style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]} />
-              <TextInput value={configFields.curriculumName || ''} onChangeText={(value) => updateConfigField('curriculumName', value)} placeholder="Curriculum / référentiel" placeholderTextColor={colors.text.disabled} style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]} />
-              <TextInput value={configFields.academicYear || ''} onChangeText={(value) => updateConfigField('academicYear', value)} placeholder="Année scolaire" placeholderTextColor={colors.text.disabled} style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]} />
-              <View style={styles.formRow}>
-                <TextInput value={String(configFields.gradeScale?.minimum ?? 0)} onChangeText={(value) => setConfiguration((current: any) => ({ ...current, gradeScale: { ...current.gradeScale, minimum: value } }))} keyboardType="decimal-pad" placeholder="Barème min." placeholderTextColor={colors.text.disabled} style={[styles.input, styles.halfInput, { color: colors.text.primary, borderColor: colors.border }]} />
-                <TextInput value={String(configFields.gradeScale?.maximum ?? 100)} onChangeText={(value) => setConfiguration((current: any) => ({ ...current, gradeScale: { ...current.gradeScale, maximum: value } }))} keyboardType="decimal-pad" placeholder="Barème max." placeholderTextColor={colors.text.disabled} style={[styles.input, styles.halfInput, { color: colors.text.primary, borderColor: colors.border }]} />
+              <Text style={[styles.note, { color: colors.text.secondary }]}>Les pays sont sélectionnables dans le catalogue mondial. Les programmes et référentiels proposés sont des modèles génériques, pas une validation des normes officielles de chaque pays.</Text>
+              <SchoolSelectPicker
+                label="Pays"
+                value={configFields.countryCode || ''}
+                options={availableCountryOptions}
+                onChange={selectCountry}
+                placeholder="Choisir un pays"
+              />
+              <SchoolSelectPicker
+                label="Code pays (ISO)"
+                value={configFields.countryCode || ''}
+                options={availableCountryCodeOptions}
+                onChange={selectCountry}
+                placeholder="Choisir un code pays"
+              />
+              <SchoolSelectPicker
+                label="Programme scolaire"
+                value={configFields.programName || ''}
+                options={availableProgramOptions}
+                onChange={(value) => updateConfigField('programName', value)}
+                placeholder={selectedCountryName ? 'Choisir un programme' : 'Choisir d’abord un pays'}
+              />
+              <SchoolSelectPicker
+                label="Curriculum / référentiel"
+                value={configFields.curriculumName || ''}
+                options={availableCurriculumOptions}
+                onChange={(value) => updateConfigField('curriculumName', value)}
+                placeholder={selectedCountryName ? 'Choisir un référentiel' : 'Choisir d’abord un pays'}
+              />
+              <SchoolSelectPicker
+                label="Année scolaire"
+                value={configFields.academicYear || ''}
+                options={years.some((year) => year.value === configFields.academicYear)
+                  ? years
+                  : configFields.academicYear
+                    ? [{ label: `${configFields.academicYear} · année enregistrée`, value: configFields.academicYear }, ...years]
+                    : years}
+                onChange={(value) => updateConfigField('academicYear', value)}
+                placeholder="Choisir une année scolaire"
+              />
+              <SchoolSelectPicker
+                label="Barème de notation"
+                value={currentGradeScaleValue}
+                options={scaleOptions.map((scale) => ({ label: scale.label, value: scale.value }))}
+                onChange={(value) => {
+                  const scale = gradeScalePresets.find((item) => item.value === value);
+                  if (scale) {
+                    setConfiguration((current: any) => ({
+                      ...current,
+                      gradeScale: { minimum: scale.minimum, maximum: scale.maximum, label: scale.label }
+                    }));
+                  }
+                }}
+              />
+              <View style={[styles.preview, { backgroundColor: colors.background, borderColor: colors.border }]}>
+                <Text style={[styles.cardTitle, { color: colors.primary }]}>Aperçu du modèle en direct</Text>
+                <Text style={[styles.cardTitle, { color: colors.text.primary }]}>{templateTitle}</Text>
+                <Text style={[styles.note, { color: colors.text.secondary }]}>
+                  {selectedCountryName || 'Pays à sélectionner'}{configFields.countryCode ? ` · ${configFields.countryCode}` : ''}
+                </Text>
+                <Text style={[styles.note, { color: colors.text.secondary }]}>
+                  {templateSubtitle || 'Programme et référentiel à sélectionner'}
+                </Text>
+                <Text style={[styles.note, { color: colors.text.secondary }]}>
+                  {templateFooter || 'Année scolaire à sélectionner'} · Barème {currentGradeScale.minimum}–{currentGradeScale.maximum}
+                </Text>
               </View>
               <TouchableOpacity disabled={saving} onPress={() => void saveConfiguration()} style={[styles.primaryButton, { backgroundColor: colors.primary }]}>
                 {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryButtonText}>Enregistrer le modèle</Text>}
@@ -310,16 +488,19 @@ export default function SchoolAcademicDocumentsScreen({ route, navigation }: any
             <View style={[styles.documentCard, cardStyle]}>
               <Text style={[styles.sectionTitle, { color: colors.text.primary }]}>Générer un bulletin</Text>
               <Text style={[styles.note, { color: colors.text.secondary }]}>Seules les notes publiées et approuvées ainsi que les présences de la période sont intégrées.</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.studentChoices}>
-                {students.map((student: any) => (
-                  <TouchableOpacity key={student.id} onPress={() => setSelectedStudentId(student.id)} style={[styles.studentChoice, { backgroundColor: selectedStudentId === student.id ? colors.primary : colors.background, borderColor: selectedStudentId === student.id ? colors.primary : colors.border }]}>
-                    <Text style={{ color: selectedStudentId === student.id ? '#fff' : colors.text.primary, fontWeight: '700' }}>{student.full_name || student.first_name} · {student.class_name || 'Sans classe'}</Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
+              <SchoolSelectPicker
+                label="Élève"
+                value={selectedStudentId}
+                options={students.map((student: any) => ({
+                  label: `${student.full_name || student.first_name} · ${student.class_name || 'Sans classe'}`,
+                  value: student.id
+                }))}
+                onChange={setSelectedStudentId}
+                placeholder="Choisir un élève"
+              />
               <View style={styles.formRow}>
-                <TextInput value={periodStart} onChangeText={setPeriodStart} placeholder="Début AAAA-MM-JJ" placeholderTextColor={colors.text.disabled} style={[styles.input, styles.halfInput, { color: colors.text.primary, borderColor: colors.border }]} />
-                <TextInput value={periodEnd} onChangeText={setPeriodEnd} placeholder="Fin AAAA-MM-JJ" placeholderTextColor={colors.text.disabled} style={[styles.input, styles.halfInput, { color: colors.text.primary, borderColor: colors.border }]} />
+                <SchoolDatePicker label="Début de période" value={periodStart} onChange={setPeriodStart} style={[styles.input, styles.halfInput]} />
+                <SchoolDatePicker label="Fin de période" value={periodEnd} onChange={setPeriodEnd} style={[styles.input, styles.halfInput]} />
               </View>
               <TouchableOpacity disabled={saving} onPress={() => void generateBulletin()} style={[styles.primaryButton, { backgroundColor: colors.primary }]}>
                 {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryButtonText}>Générer le brouillon</Text>}
@@ -342,8 +523,8 @@ export default function SchoolAcademicDocumentsScreen({ route, navigation }: any
             {canIssue && (
               <View style={[styles.documentCard, cardStyle]}>
                 <Text style={[styles.sectionTitle, { color: colors.text.primary }]}>Délivrer un certificat</Text>
-                <TextInput value={certificateType} onChangeText={setCertificateType} placeholder="Type de certificat" placeholderTextColor={colors.text.disabled} style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]} />
-                <TextInput value={certificateTitle} onChangeText={setCertificateTitle} placeholder="Titre imprimé" placeholderTextColor={colors.text.disabled} style={[styles.input, { color: colors.text.primary, borderColor: colors.border }]} />
+                <SchoolSelectPicker label="Type de certificat" value={certificateType} options={certificateTypes} onChange={setCertificateType} />
+                <SchoolDatePicker label="Date d’émission" value={issuedAt} onChange={setIssuedAt} style={[styles.input, { marginBottom: 0 }]} />
                 <TextInput value={certificateDescription} onChangeText={setCertificateDescription} placeholder="Détails complémentaires" placeholderTextColor={colors.text.disabled} multiline style={[styles.input, styles.multiline, { color: colors.text.primary, borderColor: colors.border }]} />
                 <TouchableOpacity disabled={saving} onPress={() => void issueCertificate()} style={[styles.primaryButton, { backgroundColor: colors.primary }]}>
                   {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryButtonText}>Délivrer et générer une référence</Text>}
