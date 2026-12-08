@@ -113,13 +113,13 @@ export default function SchoolDashboardScreen({ navigation, onBack }: any) {
     <TouchableOpacity
       style={[styles.schoolLoginButton, { backgroundColor: colors.surface, borderColor: colors.primary }]}
       accessibilityRole="button"
-      accessibilityLabel="Connexion enseignant ou parent"
+      accessibilityLabel="Connexion"
       onPress={() => navigation.navigate('SchoolLogin')}
     >
       <School size={21} color={colors.primary} />
       <View style={{ flex: 1 }}>
-        <Text style={[styles.schoolLoginTitle, { color: colors.primary }]}>Connexion enseignant ou parent</Text>
-        <Text style={[styles.sectionSubtitle, { color: colors.text.secondary }]}>Accéder avec le code fourni par l’école</Text>
+        <Text style={[styles.schoolLoginTitle, { color: colors.primary }]}>Connexion</Text>
+        <Text style={[styles.sectionSubtitle, { color: colors.text.secondary }]}>Choisir votre profil et saisir votre code</Text>
       </View>
       <ChevronRight size={19} color={colors.primary} />
     </TouchableOpacity>
@@ -141,10 +141,7 @@ export default function SchoolDashboardScreen({ navigation, onBack }: any) {
             <ArrowLeft size={24} color={colors.text.primary} />
           </TouchableOpacity>
           <Image source={require('../../assets/AcemiaLogo.png')} style={[styles.brandLogo, { backgroundColor: `${colors.primary}12` }]} resizeMode="contain" />
-          <Text style={[styles.headerTitle, { color: colors.text.primary, fontSize: normalize(16) }]}>Acemia École</Text>
-          <TouchableOpacity style={styles.headerButton} accessibilityLabel="Connexion école" onPress={() => navigation.navigate('SchoolLogin')}>
-            <School size={24} color={colors.primary} />
-          </TouchableOpacity>
+          <Text style={[styles.headerTitle, { color: colors.text.primary, fontSize: normalize(16), flex: 1 }]}>Acemia École</Text>
         </View>
         <View style={styles.centeredContent}>
           <View style={[styles.statusIcon, { backgroundColor: colors.primary + '15' }]}>
@@ -380,7 +377,7 @@ const styles = StyleSheet.create({
   actionButtonText: { color: '#fff', fontWeight: '800', fontSize: 15 },
   directoryButton: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 18, paddingVertical: 12, borderRadius: 14, borderWidth: 1, width: '100%', maxWidth: 360, marginTop: 10 },
   directoryButtonText: { fontWeight: '700', fontSize: 14 },
-  schoolLoginButton: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, marginBottom: 14, width: '100%', maxWidth: 520, alignSelf: 'center' },
+  schoolLoginButton: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, marginBottom: 14, width: '100%', maxWidth: 360, alignSelf: 'center' },
   schoolLoginTitle: { fontSize: 13, fontWeight: '800' },
   refreshButton: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18, paddingVertical: 12, borderRadius: 14, borderWidth: 1 },
   refreshButtonText: { fontWeight: 'bold' },
