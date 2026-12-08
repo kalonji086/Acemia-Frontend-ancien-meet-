@@ -14,10 +14,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
-  ArrowLeft, Bell, Calendar, Check, ChevronRight, FileText, ImagePlus,
+  ArrowLeft, Check, ChevronRight, ImagePlus,
   Mic, Paperclip, Play, RefreshCw, Send, Shield, Users, X
 } from 'lucide-react-native';
-import type { LucideIcon } from 'lucide-react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { Audio, ResizeMode, Video } from 'expo-av';
@@ -29,13 +28,13 @@ import SchoolSelectPicker from '../components/SchoolSelectPicker';
 
 type Section = 'announcements' | 'meetings' | 'groups' | 'regulation' | 'transfers';
 
-const SECTION_INFO: Array<{ key: Section; label: string; icon: LucideIcon }> = [
-  { key: 'announcements', label: 'Annonces', icon: Bell },
-  { key: 'meetings', label: 'Réunions', icon: Calendar },
-  { key: 'groups', label: 'Groupes', icon: Users },
-  { key: 'regulation', label: 'Règlement', icon: FileText },
-  { key: 'transfers', label: 'Transferts', icon: ChevronRight }
-];
+const SECTION_TITLES: Record<Section, string> = {
+  announcements: 'Communication & annonces',
+  meetings: 'Réunions scolaires',
+  groups: 'Groupes de classe',
+  regulation: 'Règlement intérieur',
+  transfers: 'Transferts'
+};
 const TIME_OPTIONS = Array.from({ length: 48 }, (_, index) => {
   const hours = String(Math.floor(index / 2)).padStart(2, '0');
   const minutes = index % 2 ? '30' : '00';
@@ -114,19 +113,6 @@ export default function SchoolCommunityScreen({ route, navigation }: any) {
     ['directeur', 'prefet'].includes(String(schoolRole || '').toLowerCase()) &&
     canAccessModule('transfers')
   );
-  const visibleSections = useMemo(() => SECTION_INFO.filter((item) => {
-    if (item.key === 'transfers' && !canUseTransfers) return false;
-    if (isPromoter || audience || item.key === 'regulation') return true;
-    const moduleBySection: Partial<Record<Section, string>> = {
-      announcements: 'announcements',
-      meetings: 'meetings',
-      groups: 'school-groups',
-      transfers: 'transfers'
-    };
-    const moduleName = moduleBySection[item.key];
-    return !moduleName || canAccessModule(moduleName);
-  }), [audience, canAccessModule, canUseTransfers, isPromoter]);
-
   const refresh = useCallback(async (showErrors = true) => {
     const response = await apiService.getSchoolCommunity(useSchoolSession);
     if (!response.success) {
@@ -901,7 +887,7 @@ export default function SchoolCommunityScreen({ route, navigation }: any) {
           <ArrowLeft size={23} color={colors.text.primary} />
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
-          <Text style={[styles.headerTitle, { color: colors.text.primary }]}>Vie scolaire</Text>
+          <Text style={[styles.headerTitle, { color: colors.text.primary }]}>{SECTION_TITLES[section]}</Text>
           <Text style={[styles.metaText, { color: colors.text.secondary }]}>
             {isPromoter ? 'Gestion de l’établissement' : isParent ? 'Espace parent' : isStudent ? 'Espace élève' : 'Espace personnel'}
           </Text>
@@ -910,18 +896,6 @@ export default function SchoolCommunityScreen({ route, navigation }: any) {
           <RefreshCw size={21} color={colors.primary} />
         </TouchableOpacity>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
-        {visibleSections.map((item) => (
-          <TouchableOpacity
-            key={item.key}
-            onPress={() => { setSection(item.key); setActiveGroup(null); }}
-            style={[styles.tab, { borderColor: section === item.key ? colors.primary : colors.border, backgroundColor: section === item.key ? `${colors.primary}12` : colors.surface }]}
-          >
-            <item.icon size={16} color={section === item.key ? colors.primary : colors.text.secondary} />
-            <Text style={{ color: section === item.key ? colors.primary : colors.text.secondary, fontWeight: '700', fontSize: normalize(12) }}>{item.label}</Text>
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
       {loading ? (
         <View style={styles.centered}><ActivityIndicator size="large" color={colors.primary} /></View>
       ) : (
@@ -959,8 +933,6 @@ const styles = StyleSheet.create({
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   header: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, borderBottomWidth: StyleSheet.hairlineWidth },
   headerTitle: { fontSize: 17, fontWeight: '900' },
-  tabs: { gap: 8, paddingVertical: 11, paddingHorizontal: 14 },
-  tab: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 7, borderRadius: 18, borderWidth: 1, paddingHorizontal: 13 },
   content: { padding: 14, paddingBottom: 40, gap: 12 },
   card: { borderWidth: 1, borderRadius: 16, padding: 15, marginBottom: 12, gap: 10 },
   cardTitle: { fontSize: 16, fontWeight: '800' },
